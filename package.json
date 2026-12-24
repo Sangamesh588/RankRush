@@ -1,0 +1,16 @@
+{
+  "name": "rankrush-quiz-arena",
+  "version": "1.0.0",
+  "description": "Competitive multiplayer, robot-battle, and exam-prep quiz platform with multi-topic selection, timers, streaks, nicknames, and analytics.",
+  "main": "server/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "verify:bank": "node server/verify-bank.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}

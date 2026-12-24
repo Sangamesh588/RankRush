@@ -1,0 +1,34 @@
+import { ALL_QUESTIONS, TOPICS, getTopicCounts, getExamCounts } from './data/questionBank.js';
+
+const ids = new Set();
+let errors = 0;
+
+for (const q of ALL_QUESTIONS) {
+  if (!q.id || ids.has(q.id)) {
+    console.error('Duplicate/missing id:', q.id);
+    errors++;
+  }
+  ids.add(q.id);
+  if (!TOPICS.some(t => t.id === q.topic)) {
+    console.error('Invalid topic:', q.id, q.topic);
+    errors++;
+  }
+  if (!Array.isArray(q.options) || q.options.length !== 4) {
+    console.error('Expected 4 options:', q.id);
+    errors++;
+  }
+  if (typeof q.answer !== 'number' || q.answer < 0 || q.answer > 3) {
+    console.error('Invalid answer index:', q.id, q.answer);
+    errors++;
+  }
+  if (!q.question?.trim() || !q.explanation?.trim()) {
+    console.error('Missing question/explanation:', q.id);
+    errors++;
+  }
+}
+
+console.log(`Verified ${ALL_QUESTIONS.length} questions.`);
+console.log('By topic:', getTopicCounts());
+console.log('By examTag:', getExamCounts());
+console.log(`Errors: ${errors}`);
+if (errors > 0) process.exit(1);
