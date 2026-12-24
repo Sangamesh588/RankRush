@@ -13,6 +13,7 @@
 
   --primary: #18181b;
   --primary-bright: #09090b;
+  --primary-contrast: #ffffff;
   --primary-glow: rgba(24, 24, 27, 0.12);
   --cyan: #0f766e;
   --cyan-glow: rgba(15, 118, 110, 0.12);
@@ -53,6 +54,7 @@
 
   --primary: #e4e4e7;
   --primary-bright: #ffffff;
+  --primary-contrast: #111318;
   --primary-glow: rgba(228, 228, 231, 0.16);
   --cyan: #2dd4bf;
   --cyan-glow: rgba(45, 212, 191, 0.14);
@@ -231,7 +233,7 @@ button:disabled {
   display: grid;
   place-items: center;
   background: var(--primary);
-  color: #fff;
+  color: var(--primary-contrast);
   font-size: 1.05rem;
 }
 
@@ -265,8 +267,8 @@ button:disabled {
 
 .nav-btn.active {
   background: var(--primary);
-  color: #fff;
-  box-shadow: 0 2px 12px var(--primary-glow);
+  color: var(--primary-contrast);
+  box-shadow: 0 2px 10px var(--primary-glow);
 }
 
 .topbar-right {
@@ -1161,7 +1163,7 @@ button:disabled {
 
 .chip.active {
   background: var(--primary);
-  color: #fff;
+  color: var(--primary-contrast);
   border-color: var(--primary);
 }
 
@@ -1245,6 +1247,7 @@ button:disabled {
 
 .switch input:checked + .slider::before {
   transform: translateX(20px);
+  background: var(--primary-contrast);
 }
 
 /* Bot picker cards */
@@ -1532,13 +1535,13 @@ button:disabled {
 
 .option-btn.selected {
   border-color: var(--primary);
-  background: rgba(99, 102, 241, 0.18);
+  background: var(--primary-glow);
 }
 
 .option-btn.selected .option-key {
   background: var(--primary);
   border-color: var(--primary);
-  color: #fff;
+  color: var(--primary-contrast);
 }
 
 .option-btn.correct {
@@ -1716,7 +1719,7 @@ button:disabled {
 }
 
 .palette-btn.answered {
-  background: rgba(99, 102, 241, 0.22);
+  background: var(--primary-glow);
   border-color: var(--primary);
   color: var(--text);
 }
