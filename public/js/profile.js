@@ -68,6 +68,9 @@ export function createDefaultProfile() {
     equippedTitleId: 'contender',
     unlockedTitles: ['contender'],
     dailyGoal: 10,
+    targetExam: 'SSC',
+    stateRegion: '',
+    college: '',
     rating: 1000,
     xp: 0,
     totalCorrect: 0,
@@ -84,6 +87,8 @@ export function createDefaultProfile() {
     lastActiveDate: null,
     dailyLog: {}, // { 'YYYY-MM-DD': questionsAnsweredCount }
     topicStats: {}, // { [topicId]: { correct, wrong, skipped } }
+    revisionQueue: {}, // { [questionId]: spaced repetition item (1, 3, 7, 14 days) }
+    dailyChallengeDone: {}, // { 'YYYY-MM-DD': { score, correct, total } }
     matchHistory: [] // recent 20 matches
   };
 }

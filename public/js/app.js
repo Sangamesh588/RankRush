@@ -17,6 +17,17 @@ import {
   recomputeDayStreak
 } from './profile.js';
 
+import {
+  EXAM_PATHS,
+  INDIAN_STATES,
+  getExamPath,
+  updateRevisionQueue,
+  getRevisionStats,
+  analyzeWeaknesses,
+  computeReadinessScore,
+  generateDailyPlan
+} from './coach.js';
+
 const FEEDBACK_EMAIL = 'sangameshnidode58@gmail.com';
 
 const escapeHtml = (str) => String(str ?? '')
@@ -62,6 +73,10 @@ const state = {
   // Leaderboard state
   lbSort: 'rating',
   lbSearch: '',
+  lbExam: 'All',
+  lbState: 'All',
+  lbCollege: '',
+  lbFilters: { exams: [], states: [], colleges: [] },
   lbRows: [],
   lbLoading: false,
   // Timers
@@ -210,6 +225,9 @@ async function syncStatsToServer() {
         avatar: p.avatar,
         title: t.name,
         titleColor: t.color,
+        targetExam: p.targetExam || '',
+        stateRegion: p.stateRegion || '',
+        college: p.college || '',
         rating: p.rating,
         xp: p.xp,
         totalCorrect: p.totalCorrect,
@@ -301,10 +319,12 @@ function ensureSocket() {
       if (chosen === item.answer) {
         perTopic[item.topic].correct++;
         correctCount++;
+        updateRevisionQueue(state.profile, item, true);
       } else if (chosen === -1) {
         perTopic[item.topic].skipped++;
       } else {
         perTopic[item.topic].wrong++;
+        updateRevisionQueue(state.profile, item, false);
       }
       return { ...item, chosen };
     });
@@ -358,6 +378,181 @@ function scoreAnswer({ isCorrect, timeTakenSec, timeLimitSec, streak, negativeMa
     return 100 + speedBonus + streakBonus;
   }
   return negativeMarking ? -25 : 0;
+}
+
+async function startCustomSoloSession({
+  questions = [],
+  settings = {},
+  sessionLabel = 'Practice Session',
+  examPattern = null,
+  isDaily = false
+} = {}) {
+  clearTimers();
+  if (!questions.length) {
+    showToast('No questions available for this session yet.', 'warn');
+    return;
+  }
+  const mergedSettings = {
+    topics: [...new Set(questions.map(q => q.topic))],
+    examTag: settings.examTag || 'All',
+    difficulty: settings.difficulty || 'mixed',
+    questionCount: questions.length,
+    timePerQuestion: settings.timePerQuestion ?? 30,
+    negativeMarking: Boolean(settings.negativeMarking),
+    showExplanations: settings.showExplanations !== false,
+    selectedBots: [],
+    botCount: 0
+  };
+  const identity = getPublicIdentity(state.profile);
+  const players = [
+    {
+      id: 'me',
+      playerId: identity.playerId,
+      nickname: identity.nickname,
+      avatar: identity.avatar,
+      title: identity.title,
+      titleColor: identity.titleColor,
+      isBot: false,
+      score: 0,
+      prevRank: 1,
+      rankDelta: 0,
+      correct: 0,
+      wrong: 0,
+      skipped: 0,
+      streak: 0,
+      bestStreak: 0,
+      totalTimeSec: 0,
+      answeredCurrent: false,
+      lastAnswer: null,
+      lastDelta: 0
+    }
+  ];
+  state.game = {
+    mode: 'solo',
+    settings: mergedSettings,
+    sessionLabel,
+    examPattern,
+    isDaily,
+    questions,
+    currentIndex: 0,
+    phase: 'playing',
+    questionStartedAt: Date.now(),
+    players,
+    responses: questions.map(() => ({ chosen: null, flagged: false, timeSec: 0, revealed: false, delta: 0 })),
+    botBanter: null
+  };
+  state.room = null;
+  state.view = 'quiz';
+  startLocalRound();
+}
+
+async function launchExamMock(examId, kind = 'mini') {
+  const path = getExamPath(examId);
+  state.profile.targetExam = path.id;
+  saveProfile(state.profile);
+  syncStatsToServer();
+  const cfg = kind === 'full' ? path.fullMock : path.miniMock;
+  try {
+    const res = await fetch('/api/questions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        topics: path.topics,
+        difficulty: 'mixed',
+        examTag: path.id,
+        count: cfg.count
+      })
+    });
+    const data = await res.json();
+    await startCustomSoloSession({
+      questions: data.questions || [],
+      settings: {
+        examTag: path.id,
+        timePerQuestion: cfg.timePerQ,
+        negativeMarking: cfg.negativeMarking,
+        showExplanations: kind !== 'full'
+      },
+      sessionLabel: kind === 'full' ? `${path.name} — ${cfg.label}` : `${path.name} Mini Mock`,
+      examPattern: kind === 'full' ? { examName: path.name, cutoffPct: cfg.cutoffPct, totalMinutes: cfg.totalMinutes } : null
+    });
+  } catch {
+    showToast('Could not load mock test questions.', 'error');
+  }
+}
+
+async function launchDailyChallenge(count = 15, label = 'Daily GK & Exam Challenge') {
+  const seed = count >= 30 ? `monthly-${todayKey().slice(0, 7)}` : `daily-${todayKey()}`;
+  try {
+    const res = await fetch('/api/questions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        topics: ['history', 'geography', 'competitive', 'aptitude'],
+        difficulty: 'mixed',
+        examTag: 'All',
+        count,
+        seed
+      })
+    });
+    const data = await res.json();
+    await startCustomSoloSession({
+      questions: data.questions || [],
+      settings: { timePerQuestion: 25, negativeMarking: true, showExplanations: true },
+      sessionLabel: label,
+      isDaily: count < 30
+    });
+  } catch {
+    showToast('Could not load Daily Challenge.', 'error');
+  }
+}
+
+function launchSmartRevision(onlyDue = true) {
+  const rev = getRevisionStats(state.profile);
+  const pool = onlyDue ? rev.due : [...rev.due, ...rev.upcoming];
+  if (!pool.length) {
+    showToast(onlyDue ? 'Zero due items today! Practice or review saved mistakes.' : 'No missed questions saved yet — play a round first!', 'info');
+    return;
+  }
+  const questions = pool.slice(0, 20).map(item => ({
+    id: item.id,
+    topic: item.topic,
+    subtopic: item.subtopic,
+    examTag: item.examTag,
+    difficulty: item.difficulty,
+    question: item.question,
+    options: item.options,
+    answer: item.answer,
+    explanation: item.explanation
+  }));
+  startCustomSoloSession({
+    questions,
+    settings: { timePerQuestion: 0, negativeMarking: false, showExplanations: true },
+    sessionLabel: onlyDue ? 'Smart Revision (Due Today)' : 'Smart Revision (All Saved Mistakes)'
+  });
+}
+
+async function launchTopicDrill(topicId, count = 15) {
+  try {
+    const res = await fetch('/api/questions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        topics: [topicId],
+        difficulty: 'mixed',
+        examTag: 'All',
+        count
+      })
+    });
+    const data = await res.json();
+    const tName = getTopicById(topicId).name;
+    await startCustomSoloSession({
+      questions: data.questions || [],
+      settings: { timePerQuestion: 25, negativeMarking: false, showExplanations: true },
+      sessionLabel: `Weakness Drill: ${tName}`
+    });
+  } catch {
+    showToast('Could not load topic drill.', 'error');
+  }
 }
 
 async function startLocalMatch(mode) {
@@ -762,6 +957,7 @@ function finishLocalMatch() {
         bestStreak = Math.max(bestStreak, streak);
         totalTimeCorrect += resp.timeSec || 0;
         perTopic[q.topic].correct++;
+        updateRevisionQueue(state.profile, q, true);
         score += scoreAnswer({
           isCorrect: true,
           timeTakenSec: resp.timeSec || 0,
@@ -777,6 +973,7 @@ function finishLocalMatch() {
         wrong++;
         streak = 0;
         perTopic[q.topic].wrong++;
+        updateRevisionQueue(state.profile, q, false);
         score = Math.max(0, score + scoreAnswer({
           isCorrect: false,
           timeTakenSec: 0,
@@ -813,11 +1010,18 @@ function finishLocalMatch() {
       avgTime: me.avgTime,
       perTopic
     });
+    if (game.isDaily) {
+      state.profile.dailyChallengeDone = state.profile.dailyChallengeDone || {};
+      state.profile.dailyChallengeDone[todayKey()] = { score, correct, total: game.questions.length };
+      saveProfile(state.profile);
+    }
     syncStatsToServer();
     sound.victory();
 
     state.results = {
       mode: 'solo',
+      sessionLabel: game.sessionLabel || '',
+      examPattern: game.examPattern || null,
       standings: [me],
       meId: 'me',
       review,
@@ -838,9 +1042,15 @@ function finishLocalMatch() {
     const resp = game.responses[idx];
     const chosen = resp.chosen === null ? -1 : resp.chosen;
     if (!perTopic[q.topic]) perTopic[q.topic] = { correct: 0, wrong: 0, skipped: 0 };
-    if (chosen === q.answer) perTopic[q.topic].correct++;
-    else if (chosen === -1) perTopic[q.topic].skipped++;
-    else perTopic[q.topic].wrong++;
+    if (chosen === q.answer) {
+      perTopic[q.topic].correct++;
+      updateRevisionQueue(state.profile, q, true);
+    } else if (chosen === -1) {
+      perTopic[q.topic].skipped++;
+    } else {
+      perTopic[q.topic].wrong++;
+      updateRevisionQueue(state.profile, q, false);
+    }
     return { ...q, chosen };
   });
 
@@ -882,9 +1092,16 @@ async function fetchLeaderboard(sort = state.lbSort) {
   state.lbLoading = true;
   if (state.view === 'leaderboard') render();
   try {
-    const res = await fetch(`/api/leaderboard?sort=${encodeURIComponent(sort)}`);
+    const qs = new URLSearchParams({
+      sort,
+      exam: state.lbExam || 'All',
+      state: state.lbState || 'All',
+      college: state.lbCollege || ''
+    });
+    const res = await fetch(`/api/leaderboard?${qs.toString()}`);
     const data = await res.json();
     state.lbRows = data.leaderboard || [];
+    state.lbFilters = data.filters || { exams: [], states: [], colleges: [] };
   } catch {
     state.lbRows = [];
   } finally {
@@ -907,6 +1124,9 @@ function renderTopbar() {
     <nav class="nav-links" aria-label="Main navigation">
       <button class="nav-btn ${['home', 'setup', 'lobby', 'quiz', 'results'].includes(state.view) ? 'active' : ''}" data-nav="home">
         ${icon('swords')} <span class="nav-label">Arena</span>
+      </button>
+      <button class="nav-btn ${state.view === 'coach' ? 'active' : ''}" data-nav="coach">
+        🧠 <span class="nav-label">AI Coach</span>${getRevisionStats(p).due.length ? `<span class="nav-dot">${getRevisionStats(p).due.length}</span>` : ''}
       </button>
       <button class="nav-btn ${state.view === 'leaderboard' ? 'active' : ''}" data-nav="leaderboard">
         ${icon('trophy')} <span class="nav-label">Leaderboard</span>
@@ -1015,11 +1235,12 @@ function renderHome() {
             </div>
           `}
           <p class="hero-sub">
-            Battle friends in real-time rooms, challenge AI robots with competitive banter, or sharpen your speed across History, Geography, Math, Coding, Aptitude &amp; Exam GK.
+            <strong>Prepare Smart. Practice Hard. Compete. Crack Your Exam.</strong> Battle friends live, take full-length mocks, detect weak topics, and revise missed questions on a 1·3·7·14-day schedule.
           </p>
           <div class="hero-actions">
-            <button class="btn btn-primary btn-lg" id="home-create-mp">👥 Play with Friends</button>
+            <button class="btn btn-primary btn-lg" id="home-open-coach">🧠 AI Exam Coach${getRevisionStats(p).due.length ? ` (${getRevisionStats(p).due.length} Due)` : ''}</button>
             <button class="btn btn-cyan btn-lg" id="home-vs-bot">🤖 Battle Robot</button>
+            <button class="btn btn-secondary btn-lg" id="home-create-mp">👥 Play Friends</button>
             <button class="btn btn-secondary btn-lg" id="home-solo-test">📝 Exam Test</button>
           </div>
 
@@ -1165,6 +1386,11 @@ function renderHome() {
   document.getElementById('home-edit-nick')?.addEventListener('click', openProfileModal);
   document.getElementById('home-create-account')?.addEventListener('click', () => openAuthModal('register'));
   document.getElementById('home-sign-in')?.addEventListener('click', () => openAuthModal('login'));
+  document.getElementById('home-open-coach')?.addEventListener('click', () => {
+    sound.click();
+    state.view = 'coach';
+    render();
+  });
   document.getElementById('home-feedback-btn')?.addEventListener('click', openFeedbackModal);
 
   const joinHandler = () => {
@@ -1316,7 +1542,7 @@ function renderSetup() {
           <div class="setting-group">
             <div class="setting-label"><span>Question Count</span><span>${state.meta?.totalQuestions ? `${state.meta.totalQuestions.toLocaleString()} total in bank` : '100,000+ in bank'}</span></div>
             <div class="chip-row">
-              ${[5, 10, 15, 20, 30].map(c => `
+              ${(state.setupMode === 'solo' ? [5, 10, 15, 20, 30, 50, 100] : [5, 10, 15, 20, 30]).map(c => `
                 <button class="chip ${s.questionCount === c ? 'active' : ''}" data-qcount="${c}">${c} Qs</button>
               `).join('')}
             </div>
@@ -1969,6 +2195,19 @@ function renderResults() {
         </div>
       ` : ''}
 
+      ${r.examPattern ? (() => {
+        const passed = acc >= r.examPattern.cutoffPct;
+        return `
+          <div class="unlock-banner" style="border-color:${passed ? 'var(--emerald)' : 'var(--amber)'};background:${passed ? 'var(--emerald-bg)' : 'var(--amber-bg)'}">
+            <span style="font-size:1.5rem">${passed ? '✅' : '📊'}</span>
+            <div>
+              <strong>${escapeHtml(r.examPattern.examName)} Cutoff Check: ${passed ? 'Cleared Estimated Cutoff!' : 'Below Estimated Cutoff'}</strong>
+              <div class="muted" style="font-size:0.84rem">Your accuracy: <strong>${acc}%</strong> vs target cutoff <strong>${r.examPattern.cutoffPct}%</strong> (${r.examPattern.totalMinutes} min pattern). Missed questions were automatically queued in <strong>Smart Revision</strong>.</div>
+            </div>
+          </div>
+        `;
+      })() : ''}
+
       <div class="card" style="margin-bottom:20px;text-align:center">
         <div class="hero-eyebrow" style="margin-bottom:10px">
           ${r.mode === 'solo' ? '📝 Test Completed' : me.rank === 1 ? '👑 Victory!' : `🏁 Finished #${me.rank} of ${r.standings.length}`}
@@ -2029,6 +2268,7 @@ function renderResults() {
           `}
           <button class="btn btn-secondary" id="res-new-setup">⚙️ New Topics / Mode</button>
           <button class="btn btn-cyan" id="res-share">${icon('copy')} Copy Result Card</button>
+          <button class="btn btn-secondary" id="res-coach">🧠 AI Coach Plan</button>
           <button class="btn btn-ghost" id="res-stats">📊 Full Progress</button>
         </div>
       </div>
@@ -2120,6 +2360,10 @@ function renderResults() {
     state.view = 'stats';
     render();
   });
+  document.getElementById('res-coach')?.addEventListener('click', () => {
+    state.view = 'coach';
+    render();
+  });
   document.getElementById('res-share')?.addEventListener('click', () => {
     const t = getEquippedTitle(state.profile);
     const txt = `⚡ RankRush Arena — ${state.profile.avatar} ${state.profile.nickname} (${t.name})\nMode: ${r.mode.toUpperCase()} | Rank #${me.rank}/${r.standings.length}\nScore: ${me.score} | Correct: ${me.correct}/${totalQ} (${acc}%)\n🔥 Streak: ${state.profile.currentDayStreak} days | Rating: ${state.profile.rating}`;
@@ -2133,22 +2377,265 @@ function renderResults() {
   });
 }
 
-// ---------------- VIEW: LEADERBOARD ----------------
-function renderLeaderboard() {
-  const q = state.lbSearch.trim().toLowerCase();
-  const rows = state.lbRows.filter(r => !q || r.nickname.toLowerCase().includes(q) || (r.title || '').toLowerCase().includes(q));
+// ---------------- VIEW: AI EXAM COACH & EXAM PREP ----------------
+function renderCoach() {
+  const p = state.profile;
+  const topics = state.meta?.topics || [];
+  const activeExam = getExamPath(p.targetExam || 'SSC');
+  const readiness = computeReadinessScore(p, topics);
+  const analysis = analyzeWeaknesses(p, topics);
+  const rev = getRevisionStats(p);
+  const plan = generateDailyPlan(p, topics, activeExam.id);
+  const dailyDone = p.dailyChallengeDone?.[todayKey()];
 
   rootEl.innerHTML = `
     <div class="fade-in">
       <div class="section-header" style="flex-wrap:wrap">
         <div>
-          <h1 class="section-title" style="font-size:1.8rem">🏆 Competitive Leaderboard</h1>
-          <p class="muted" style="margin:2px 0 0;font-size:0.9rem">Live server rankings combining friends, solo grinders &amp; AI robot benchmarks.</p>
+          <h1 class="section-title" style="font-size:1.85rem">🧠 Your AI Exam Coach</h1>
+          <p class="muted" style="margin:2px 0 0;font-size:0.9rem">RankRush — Prepare Smart. Practice Hard. Compete. Crack Your Exam.</p>
         </div>
-        <input class="input" id="lb-search" value="${escapeHtml(state.lbSearch)}" placeholder="Search nickname or title…" style="max-width:250px" />
+        <span class="badge badge-exam" style="font-size:0.82rem;padding:6px 12px">${activeExam.badge} Active Path: ${escapeHtml(activeExam.name)}</span>
+      </div>
+
+      <!-- 1. COACH HERO: READINESS SCORE + TODAY'S PLAN -->
+      <div class="coach-hero-grid">
+        <section class="card readiness-card">
+          <div class="setting-label" style="margin-bottom:6px">
+            <span>Exam Readiness Score</span>
+            <span class="badge badge-medium">ESTIMATE ONLY</span>
+          </div>
+          <div class="readiness-score-row">
+            <div class="readiness-number" style="color:${readiness.total >= 65 ? 'var(--emerald)' : readiness.total >= 40 ? 'var(--amber)' : 'var(--primary)'}">
+              ${readiness.total}<span class="muted" style="font-size:1.1rem">/100</span>
+            </div>
+            <div>
+              <div style="font-weight:700;font-size:1.05rem">${escapeHtml(readiness.band)}</div>
+              <div class="muted" style="font-size:0.82rem">Based on ${readiness.totalAttempted} answered questions</div>
+            </div>
+          </div>
+          <div class="readiness-bars">
+            ${readiness.breakdown.map(b => `
+              <div>
+                <div class="mastery-row-head" style="font-size:0.8rem">
+                  <span>${escapeHtml(b.label)}</span>
+                  <span style="font-family:var(--font-mono)">${b.score}/${b.max}</span>
+                </div>
+                <div class="progress-track"><div class="progress-fill" style="width:${Math.round((b.score / b.max) * 100)}%;background:${b.color}"></div></div>
+              </div>
+            `).join('')}
+          </div>
+          <p class="muted" style="font-size:0.76rem;margin:12px 0 0;line-height:1.4">
+            Illustrative preparation estimate based on your accuracy, topic coverage, streak consistency, and mock volume — <strong>not a prediction of exam selection</strong>.
+          </p>
+        </section>
+
+        <section class="card">
+          <div class="section-header" style="margin-bottom:12px">
+            <h2 class="section-title">Today's Personalized Plan</h2>
+            <span class="muted" style="font-size:0.78rem">Updates live as you practice</span>
+          </div>
+          <div class="plan-list">
+            ${plan.map(step => `
+              <div class="plan-item">
+                <span class="plan-icon">${step.icon}</span>
+                <div class="plan-body">
+                  <strong>${escapeHtml(step.title)}</strong>
+                  <small class="muted">${escapeHtml(step.meta)}</small>
+                </div>
+                <button class="btn btn-primary btn-sm" data-plan-action="${step.action}" data-topic="${step.topicId || ''}" data-count="${step.count || 15}" data-exam="${step.examId || activeExam.id}">${escapeHtml(step.cta)}</button>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      </div>
+
+      <!-- 2. AI WEAKNESS DETECTOR + SMART REVISION -->
+      <div class="stats-2col" style="margin-top:20px">
+        <section class="card">
+          <div class="section-header" style="margin-bottom:12px">
+            <h2 class="section-title">🎯 AI Weakness Detector</h2>
+            <button class="btn btn-secondary btn-sm" id="coach-drill-weakest">Drill Weakest</button>
+          </div>
+          <div class="weakness-list">
+            ${analysis.map(row => `
+              <div class="weakness-row">
+                <div>
+                  <div style="font-weight:700;font-size:0.92rem">${escapeHtml(row.topic.name)}</div>
+                  <div class="muted" style="font-size:0.78rem">${row.attempted ? `${row.correct}/${row.attempted} right • ${row.accuracy}% accuracy` : 'No attempts yet'}</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span class="weak-badge tone-${row.tone}">${escapeHtml(row.status)}</span>
+                  <button class="btn btn-ghost btn-sm" data-drill-topic="${row.topic.id}">Drill</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="section-header" style="margin-bottom:12px">
+            <h2 class="section-title">🔁 Smart Revision (1 · 3 · 7 · 14d)</h2>
+            <span class="weak-badge ${rev.due.length ? 'tone-crimson' : 'tone-emerald'}">${rev.due.length} Due Today</span>
+          </div>
+          <p class="muted" style="font-size:0.84rem;margin:0 0 12px">
+            Every wrong answer is automatically scheduled for spaced repetition at <strong>1, 3, 7, and 14 days</strong> until you master it.
+          </p>
+          <div class="stage-grid">
+            <div class="stage-box"><strong>${rev.byStage[0]}</strong><small>Day 1</small></div>
+            <div class="stage-box"><strong>${rev.byStage[1]}</strong><small>Day 3</small></div>
+            <div class="stage-box"><strong>${rev.byStage[2]}</strong><small>Day 7</small></div>
+            <div class="stage-box"><strong>${rev.byStage[3]}</strong><small>Day 14</small></div>
+            <div class="stage-box stage-mastered"><strong>${rev.mastered.length}</strong><small>Mastered</small></div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px">
+            <button class="btn btn-primary" id="coach-rev-due" ${rev.due.length ? '' : 'disabled'}>Revise Due Now (${rev.due.length})</button>
+            <button class="btn btn-secondary" id="coach-rev-all" ${rev.totalActive ? '' : 'disabled'}>Review All Mistakes (${rev.totalActive})</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- 3. DAILY CURRENT AFFAIRS & GK CHALLENGE -->
+      <section class="card" style="margin-top:20px">
+        <div class="section-header" style="flex-wrap:wrap;margin-bottom:8px">
+          <div>
+            <h2 class="section-title">📅 Daily Exam GK &amp; Current-Pattern Challenge</h2>
+            <p class="muted" style="margin:2px 0 0;font-size:0.84rem">
+              Deterministic date-seeded set for <strong>${todayKey()}</strong> — every aspirant gets the exact same questions today. *(Uses RankRush's verified GK bank; live breaking-news API not connected.)*
+            </p>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <button class="btn btn-primary" id="coach-daily-15">${dailyDone ? `Replay Daily (${dailyDone.correct}/${dailyDone.total})` : 'Start Daily 15 Qs'}</button>
+            <button class="btn btn-secondary" id="coach-monthly-30">Monthly Revision Test (30 Qs)</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. EXAM-SPECIFIC PREPARATION DASHBOARD & FULL-LENGTH MOCKS -->
+      <section style="margin-top:24px">
+        <div class="section-header" style="flex-wrap:wrap;margin-bottom:12px">
+          <div>
+            <h2 class="section-title" style="font-size:1.35rem">🎓 Exam-Specific Preparation Paths &amp; Full-Length Mocks</h2>
+            <p class="muted" style="margin:2px 0 0;font-size:0.86rem">Real exam patterns with time limits, negative marking, sectional cutoff checks, and full solutions.</p>
+          </div>
+        </div>
+        <div class="exam-path-grid">
+          ${EXAM_PATHS.map(ep => {
+            const isActive = ep.id === activeExam.id;
+            return `
+              <div class="card exam-path-card ${isActive ? 'is-active' : ''}">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <span style="font-size:1.45rem">${ep.badge}</span>
+                    <strong>${escapeHtml(ep.name)}</strong>
+                  </div>
+                  ${isActive ? '<span class="badge badge-easy">ACTIVE</span>' : `<button class="btn btn-ghost btn-sm" data-set-exam="${ep.id}">Set Goal</button>`}
+                </div>
+                <p class="muted" style="font-size:0.82rem;margin:6px 0 10px">${escapeHtml(ep.tagline)}</p>
+                <div class="exam-meta-line">${escapeHtml(ep.fullMock.label)} • Target ${ep.targetAccuracy}%</div>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
+                  <button class="btn btn-primary btn-sm" data-launch-mock="mini" data-exam-id="${ep.id}">Mini Mock (${ep.miniMock.count}Q)</button>
+                  <button class="btn btn-secondary btn-sm" data-launch-mock="full" data-exam-id="${ep.id}">Full Mock (${ep.fullMock.count}Q)</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </section>
+    </div>
+  `;
+
+  rootEl.querySelectorAll('[data-plan-action]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      sound.click();
+      const act = btn.getAttribute('data-plan-action');
+      if (act === 'revision-due') launchSmartRevision(true);
+      else if (act === 'revision-all') launchSmartRevision(false);
+      else if (act === 'topic-drill') launchTopicDrill(btn.getAttribute('data-topic'), Number(btn.getAttribute('data-count')) || 15);
+      else if (act === 'daily-challenge') launchDailyChallenge(15, 'Daily GK & Exam Challenge');
+      else if (act === 'mini-mock') launchExamMock(btn.getAttribute('data-exam') || activeExam.id, 'mini');
+    });
+  });
+
+  document.getElementById('coach-drill-weakest')?.addEventListener('click', () => {
+    sound.click();
+    const target = analysis[0]?.topic?.id || 'competitive';
+    launchTopicDrill(target, 15);
+  });
+
+  rootEl.querySelectorAll('[data-drill-topic]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      sound.click();
+      launchTopicDrill(btn.getAttribute('data-drill-topic'), 15);
+    });
+  });
+
+  document.getElementById('coach-rev-due')?.addEventListener('click', () => {
+    sound.click();
+    launchSmartRevision(true);
+  });
+  document.getElementById('coach-rev-all')?.addEventListener('click', () => {
+    sound.click();
+    launchSmartRevision(false);
+  });
+  document.getElementById('coach-daily-15')?.addEventListener('click', () => {
+    sound.click();
+    launchDailyChallenge(15, 'Daily GK & Exam Challenge');
+  });
+  document.getElementById('coach-monthly-30')?.addEventListener('click', () => {
+    sound.click();
+    launchDailyChallenge(30, 'Monthly Current Affairs & GK Revision');
+  });
+
+  rootEl.querySelectorAll('[data-set-exam]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      sound.click();
+      state.profile.targetExam = btn.getAttribute('data-set-exam');
+      saveProfile(state.profile);
+      syncStatsToServer();
+      showToast(`Target exam set to ${getExamPath(state.profile.targetExam).name}`, 'success');
+      renderCoach();
+    });
+  });
+
+  rootEl.querySelectorAll('[data-launch-mock]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      sound.click();
+      launchExamMock(btn.getAttribute('data-exam-id'), btn.getAttribute('data-launch-mock'));
+    });
+  });
+}
+
+// ---------------- VIEW: LEADERBOARD ----------------
+function renderLeaderboard() {
+  const q = state.lbSearch.trim().toLowerCase();
+  const rows = state.lbRows.filter(r => !q || r.nickname.toLowerCase().includes(q) || (r.title || '').toLowerCase().includes(q) || (r.college || '').toLowerCase().includes(q));
+  const examOpts = ['All', ...EXAM_PATHS.map(e => e.id)];
+  const stateOpts = ['All', ...(state.lbFilters?.states || []), ...INDIAN_STATES].filter((v, i, a) => a.indexOf(v) === i);
+
+  rootEl.innerHTML = `
+    <div class="fade-in">
+      <div class="section-header" style="flex-wrap:wrap">
+        <div>
+          <h1 class="section-title" style="font-size:1.8rem">🏆 All-India Leaderboard</h1>
+          <p class="muted" style="margin:2px 0 0;font-size:0.9rem">Filter rankings by target exam, state, college, or overall performance.</p>
+        </div>
+        <input class="input" id="lb-search" value="${escapeHtml(state.lbSearch)}" placeholder="Search nickname, title, or college…" style="max-width:260px" />
       </div>
 
       <div class="card">
+        <div class="filter-bar">
+          <select class="input" id="lb-exam" aria-label="Filter by exam" style="max-width:170px">
+            ${examOpts.map(e => `<option value="${escapeHtml(e)}" ${state.lbExam === e ? 'selected' : ''}>${e === 'All' ? 'All Exams' : escapeHtml(e)}</option>`).join('')}
+          </select>
+          <select class="input" id="lb-state" aria-label="Filter by state" style="max-width:190px">
+            ${stateOpts.map(st => `<option value="${escapeHtml(st)}" ${state.lbState === st ? 'selected' : ''}>${st === 'All' ? 'All India (States)' : escapeHtml(st)}</option>`).join('')}
+          </select>
+          <input class="input" id="lb-college" value="${escapeHtml(state.lbCollege)}" placeholder="Filter by college…" style="max-width:200px" />
+          <button class="btn btn-secondary btn-sm" id="lb-apply-filters">Apply</button>
+          ${(state.lbExam !== 'All' || state.lbState !== 'All' || state.lbCollege) ? `<button class="btn btn-ghost btn-sm" id="lb-clear-filters">Clear</button>` : ''}
+        </div>
+
         <div class="chip-row" style="margin-bottom:16px">
           ${[
             ['rating', '⚡ Rating'],
@@ -2163,13 +2650,15 @@ function renderLeaderboard() {
 
         ${state.lbLoading ? `
           <div class="loading-screen" style="min-height:180px"><div class="spinner"></div></div>
+        ` : rows.length === 0 ? `
+          <div style="text-align:center;padding:34px 16px" class="muted">No players match these filters yet. Set your Exam, State &amp; College in your Profile to appear here!</div>
         ` : `
           <div class="table-wrap">
             <table class="lb-table">
               <thead>
                 <tr>
                   <th>Rank</th>
-                  <th>Player &amp; Nickname Title</th>
+                  <th>Player &amp; Exam Tag</th>
                   <th>Rating</th>
                   <th>Correct</th>
                   <th>Accuracy</th>
@@ -2181,6 +2670,7 @@ function renderLeaderboard() {
                 ${rows.map((p, idx) => {
                   const acc = p.totalAnswered ? Math.round((p.totalCorrect / p.totalAnswered) * 100) : 0;
                   const isMe = p.playerId === state.profile.playerId;
+                  const metaBits = [p.targetExam, p.stateRegion, p.college].filter(Boolean).join(' • ');
                   return `
                     <tr class="${isMe ? 'is-me' : ''}">
                       <td><strong style="font-family:var(--font-mono);color:${idx === 0 ? '#facc15' : idx === 1 ? '#cbd5e1' : idx === 2 ? '#f59e0b' : 'var(--text-muted)'}">#${idx + 1}</strong></td>
@@ -2190,6 +2680,7 @@ function renderLeaderboard() {
                           <div>
                             <div style="font-weight:700">${escapeHtml(p.nickname)} ${isMe ? '<span class="badge badge-easy">YOU</span>' : ''} ${p.isBot ? '<span class="badge badge-exam">BOT</span>' : ''}</div>
                             <span class="title-tag" style="color:${escapeHtml(p.titleColor || '#94a3b8')}">${escapeHtml(p.title || 'Arena Rookie')}</span>
+                            ${metaBits ? `<div class="muted" style="font-size:0.72rem;margin-top:2px">${escapeHtml(metaBits)}</div>` : ''}
                           </div>
                         </div>
                       </td>
@@ -2214,6 +2705,25 @@ function renderLeaderboard() {
       sound.click();
       fetchLeaderboard(btn.getAttribute('data-lb-sort'));
     });
+  });
+
+  document.getElementById('lb-exam')?.addEventListener('change', (e) => {
+    state.lbExam = e.target.value;
+    fetchLeaderboard(state.lbSort);
+  });
+  document.getElementById('lb-state')?.addEventListener('change', (e) => {
+    state.lbState = e.target.value;
+    fetchLeaderboard(state.lbSort);
+  });
+  document.getElementById('lb-apply-filters')?.addEventListener('click', () => {
+    state.lbCollege = (document.getElementById('lb-college')?.value || '').trim();
+    fetchLeaderboard(state.lbSort);
+  });
+  document.getElementById('lb-clear-filters')?.addEventListener('click', () => {
+    state.lbExam = 'All';
+    state.lbState = 'All';
+    state.lbCollege = '';
+    fetchLeaderboard(state.lbSort);
   });
 
   document.getElementById('lb-search')?.addEventListener('input', (e) => {
@@ -2428,6 +2938,26 @@ function openProfileModal() {
           <input class="input" id="prof-goal" type="number" min="5" max="100" step="5" value="${p.dailyGoal}" />
         </div>
 
+        <div class="setting-group">
+          <div class="setting-label"><span>Target Exam (for AI Coach &amp; Leaderboard)</span></div>
+          <select class="input" id="prof-exam">
+            ${EXAM_PATHS.map(ep => `<option value="${ep.id}" ${(p.targetExam || 'SSC') === ep.id ? 'selected' : ''}>${ep.badge} ${escapeHtml(ep.name)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-label"><span>State (optional — for All-India Leaderboard)</span></div>
+          <select class="input" id="prof-state">
+            <option value="">Not specified</option>
+            ${INDIAN_STATES.map(st => `<option value="${escapeHtml(st)}" ${(p.stateRegion || '') === st ? 'selected' : ''}>${escapeHtml(st)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-label"><span>College / Institute (optional)</span></div>
+          <input class="input" id="prof-college" maxlength="60" value="${escapeHtml(p.college || '')}" placeholder="e.g. RV College, NITK, DU" />
+        </div>
+
         <div style="display:flex;justify-content:space-between;gap:10px;margin-top:20px;flex-wrap:wrap">
           <div style="display:flex;gap:8px">
             ${state.auth ? `<button class="btn btn-secondary btn-sm" id="prof-logout">Sign Out</button>` : ''}
@@ -2469,6 +2999,9 @@ function openProfileModal() {
     state.profile.avatar = chosenAvatar;
     state.profile.equippedTitleId = titleId;
     state.profile.dailyGoal = goal;
+    state.profile.targetExam = document.getElementById('prof-exam')?.value || 'SSC';
+    state.profile.stateRegion = (document.getElementById('prof-state')?.value || '').trim();
+    state.profile.college = (document.getElementById('prof-college')?.value || '').trim().slice(0, 60);
     saveProfile(state.profile);
     syncStatsToServer();
     close();
@@ -2829,6 +3362,7 @@ function render() {
   renderTopbar();
   renderFooter();
   if (state.view === 'home') renderHome();
+  else if (state.view === 'coach') renderCoach();
   else if (state.view === 'setup') renderSetup();
   else if (state.view === 'lobby') renderLobby();
   else if (state.view === 'quiz') renderQuiz();

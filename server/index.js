@@ -17,6 +17,7 @@ import {
 } from './data/questionBank.js';
 import {
   getLeaderboard,
+  getLeaderboardFilters,
   upsertPlayerStats,
   registerUser,
   loginUser,
@@ -55,15 +56,22 @@ app.get('/api/meta', (_req, res) => {
 });
 
 app.post('/api/questions', (req, res) => {
-  const { topics = [], difficulty = 'mixed', examTag = 'All', count = 10 } = req.body || {};
-  const clampedCount = Math.min(30, Math.max(3, Number(count) || 10));
-  const questions = selectQuestions({ topics, difficulty, examTag, count: clampedCount });
+  const { topics = [], difficulty = 'mixed', examTag = 'All', count = 10, seed = '' } = req.body || {};
+  const clampedCount = Math.min(100, Math.max(3, Number(count) || 10));
+  const questions = selectQuestions({ topics, difficulty, examTag, count: clampedCount, seed });
   res.json({ count: questions.length, questions });
 });
 
 app.get('/api/leaderboard', (req, res) => {
   const sort = String(req.query.sort || 'rating');
-  res.json({ sort, leaderboard: getLeaderboard(sort) });
+  const exam = String(req.query.exam || '');
+  const state = String(req.query.state || '');
+  const college = String(req.query.college || '');
+  res.json({
+    sort,
+    filters: getLeaderboardFilters(),
+    leaderboard: getLeaderboard(sort, { exam, state, college })
+  });
 });
 
 app.post('/api/leaderboard/submit', (req, res) => {

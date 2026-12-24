@@ -164,6 +164,9 @@ export function registerUser({ uniqueId, nickname, avatar = '🔥', password, pr
     equippedTitleId: baseProfile.equippedTitleId || 'contender',
     unlockedTitles: Array.isArray(baseProfile.unlockedTitles) ? baseProfile.unlockedTitles : ['contender'],
     dailyGoal: Math.max(5, Math.min(100, Number(baseProfile.dailyGoal) || 10)),
+    targetExam: String(baseProfile.targetExam || 'SSC').slice(0, 24),
+    stateRegion: String(baseProfile.stateRegion || '').trim().slice(0, 40),
+    college: String(baseProfile.college || '').trim().slice(0, 60),
     rating: Math.max(600, Number(baseProfile.rating) || 1000),
     xp: Math.max(0, Number(baseProfile.xp) || 0),
     totalCorrect: Math.max(0, Number(baseProfile.totalCorrect) || 0),
@@ -198,6 +201,9 @@ export function registerUser({ uniqueId, nickname, avatar = '🔥', password, pr
     avatar: profile.avatar,
     title: 'Arena Rookie',
     titleColor: '#64748b',
+    targetExam: profile.targetExam,
+    stateRegion: profile.stateRegion,
+    college: profile.college,
     rating: profile.rating,
     xp: profile.xp,
     totalCorrect: profile.totalCorrect,
@@ -245,6 +251,9 @@ export function syncUserProfile({ uniqueId, token, profile, titleName, titleColo
       avatar: user.profile.avatar,
       title: titleName || 'Arena Rookie',
       titleColor: titleColor || '#64748b',
+      targetExam: user.profile.targetExam || '',
+      stateRegion: user.profile.stateRegion || '',
+      college: user.profile.college || '',
       rating: user.profile.rating,
       xp: user.profile.xp,
       totalCorrect: user.profile.totalCorrect,
@@ -281,8 +290,22 @@ export function saveFeedback({ category, message, senderName, senderEmail, playe
 }
 
 // ---------------- LEADERBOARD ----------------
-export function getLeaderboard(sortBy = 'rating') {
-  const players = [...cache.players];
+export function getLeaderboard(sortBy = 'rating', { exam = '', state = '', college = '' } = {}) {
+  const cleanExam = String(exam || '').trim().toLowerCase();
+  const cleanState = String(state || '').trim().toLowerCase();
+  const cleanCollege = String(college || '').trim().toLowerCase();
+
+  let players = [...cache.players];
+  if (cleanExam && cleanExam !== 'all') {
+    players = players.filter(p => String(p.targetExam || '').toLowerCase() === cleanExam);
+  }
+  if (cleanState && cleanState !== 'all') {
+    players = players.filter(p => String(p.stateRegion || '').toLowerCase() === cleanState);
+  }
+  if (cleanCollege && cleanCollege !== 'all') {
+    players = players.filter(p => String(p.college || '').toLowerCase().includes(cleanCollege));
+  }
+
   const sorters = {
     rating: (a, b) => (b.rating || 0) - (a.rating || 0) || (b.xp || 0) - (a.xp || 0),
     wins: (a, b) => (b.wins || 0) - (a.wins || 0) || (b.rating || 0) - (a.rating || 0),
@@ -298,6 +321,22 @@ export function getLeaderboard(sortBy = 'rating') {
   return players.slice(0, 50);
 }
 
+export function getLeaderboardFilters() {
+  const exams = new Set();
+  const states = new Set();
+  const colleges = new Set();
+  for (const p of cache.players) {
+    if (p.targetExam) exams.add(p.targetExam);
+    if (p.stateRegion) states.add(p.stateRegion);
+    if (p.college) colleges.add(p.college);
+  }
+  return {
+    exams: [...exams].sort(),
+    states: [...states].sort(),
+    colleges: [...colleges].sort()
+  };
+}
+
 export function upsertPlayerStats(payload) {
   if (!payload || !payload.playerId || typeof payload.nickname !== 'string') {
     return null;
@@ -310,6 +349,9 @@ export function upsertPlayerStats(payload) {
     avatar: String(payload.avatar || '🔥').slice(0, 8),
     title: String(payload.title || 'Arena Rookie').slice(0, 28),
     titleColor: String(payload.titleColor || '#64748b').slice(0, 16),
+    targetExam: String(payload.targetExam || '').trim().slice(0, 24),
+    stateRegion: String(payload.stateRegion || '').trim().slice(0, 40),
+    college: String(payload.college || '').trim().slice(0, 60),
     isBot: Boolean(payload.isBot),
     rating: Math.max(100, Math.round(Number(payload.rating) || 1000)),
     xp: Math.max(0, Math.round(Number(payload.xp) || 0)),

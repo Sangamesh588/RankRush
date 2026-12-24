@@ -59,6 +59,7 @@ export const EXAM_TAGS = [
   'All',
   'UPSC',
   'SSC',
+  'KPSC',
   'GATE',
   'JEE',
   'GRE',
