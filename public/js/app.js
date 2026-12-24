@@ -1235,16 +1235,44 @@ function renderHome() {
           <p class="hero-sub">
             <strong>Prepare Smart. Practice Hard. Compete. Crack Your Exam.</strong> Battle friends live, take full-length mocks, detect weak topics, and revise missed questions on a 1·3·7·14-day schedule.
           </p>
-          <div class="hero-actions">
-            <button class="btn btn-primary btn-lg" id="home-open-coach">🧠 AI Exam Coach${getRevisionStats(p).due.length ? ` (${getRevisionStats(p).due.length} Due)` : ''}</button>
-            <button class="btn btn-primary btn-lg" id="home-vs-bot">🤖 Battle Robot</button>
-            <button class="btn btn-primary btn-lg" id="home-create-mp">👥 Play Friends</button>
-            <button class="btn btn-primary btn-lg" id="home-solo-test">📝 Exam Test</button>
+          <div class="hero-action-tiles">
+            <button class="action-tile is-featured" id="home-open-coach">
+              <span class="tile-icon icon-coach">🧠</span>
+              <span class="tile-text">
+                <strong>AI Exam Coach${getRevisionStats(p).due.length ? ` <span class="tile-due">${getRevisionStats(p).due.length} Due</span>` : ''}</strong>
+                <small>Plan, readiness &amp; revision</small>
+              </span>
+              <span class="tile-arrow">→</span>
+            </button>
+            <button class="action-tile" id="home-vs-bot">
+              <span class="tile-icon icon-bot">🤖</span>
+              <span class="tile-text">
+                <strong>Battle Robot</strong>
+                <small>Race AI rivals live</small>
+              </span>
+              <span class="tile-arrow">→</span>
+            </button>
+            <button class="action-tile" id="home-create-mp">
+              <span class="tile-icon icon-friends">👥</span>
+              <span class="tile-text">
+                <strong>Play Friends</strong>
+                <small>Create private room</small>
+              </span>
+              <span class="tile-arrow">→</span>
+            </button>
+            <button class="action-tile" id="home-solo-test">
+              <span class="tile-icon icon-exam">📝</span>
+              <span class="tile-text">
+                <strong>Exam Test</strong>
+                <small>Timed mocks &amp; solutions</small>
+              </span>
+              <span class="tile-arrow">→</span>
+            </button>
           </div>
 
-          <div class="join-bar">
+          <div class="join-bar join-bar-sleek">
             <input class="input input-code" id="home-join-code" maxlength="6" placeholder="ROOM CODE" aria-label="Join room code" />
-            <button class="btn btn-emerald" id="home-join-btn">Join Friend Room →</button>
+            <button class="btn btn-primary" id="home-join-btn">Join Room →</button>
           </div>
 
           <div class="hero-meta-strip">
