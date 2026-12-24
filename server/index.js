@@ -118,8 +118,6 @@ app.post('/api/feedback', async (req, res) => {
     e.message
   ].filter(Boolean).join('\n');
 
-  const mailtoUrl = `mailto:${recipient}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-
   const apiKey = String(process.env.RESEND_API_KEY || '').trim();
   const fromAddr = String(process.env.FEEDBACK_FROM || 'RankRush <onboarding@resend.dev>').trim();
 
@@ -164,9 +162,7 @@ app.post('/api/feedback', async (req, res) => {
     ok: true,
     id: e.id,
     emailed,
-    emailError: emailed ? '' : emailError,
-    recipient,
-    mailtoUrl
+    emailError: emailed ? '' : emailError
   });
 });
 

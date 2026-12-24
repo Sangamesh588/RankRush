@@ -11,9 +11,9 @@
   --text-muted: #475569;
   --text-dim: #64748b;
 
-  --primary: #1d4ed8;
-  --primary-bright: #1e40af;
-  --primary-glow: rgba(29, 78, 216, 0.14);
+  --primary: #4338ca;
+  --primary-bright: #3730a3;
+  --primary-glow: rgba(67, 56, 202, 0.16);
   --cyan: #0f766e;
   --cyan-glow: rgba(15, 118, 110, 0.12);
   --emerald: #059669;
@@ -51,9 +51,9 @@
   --text-muted: #9ca3af;
   --text-dim: #7c8594;
 
-  --primary: #3b82f6;
-  --primary-bright: #60a5fa;
-  --primary-glow: rgba(59, 130, 246, 0.18);
+  --primary: #6366f1;
+  --primary-bright: #818cf8;
+  --primary-glow: rgba(99, 102, 241, 0.22);
   --cyan: #2dd4bf;
   --cyan-glow: rgba(45, 212, 191, 0.14);
   --emerald: #34d399;
@@ -423,37 +423,78 @@ button:disabled {
   border-radius: 8px;
 }
 
-.btn-primary,
-.btn-cyan,
-.btn-emerald {
-  background: #111827;
+.btn-primary {
+  background: linear-gradient(180deg, #4f46e5, #4338ca);
   color: #ffffff;
-  border: 1px solid #111827;
-  box-shadow: 0 2px 8px rgba(17, 24, 39, 0.14);
+  border: 1px solid #3730a3;
+  box-shadow: 0 2px 10px rgba(67, 56, 202, 0.22);
 }
 
-[data-theme="dark"] .btn-primary,
-[data-theme="dark"] .btn-cyan,
-[data-theme="dark"] .btn-emerald {
-  background: #f3f4f6;
-  color: #111318;
-  border-color: #f3f4f6;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+.btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: linear-gradient(180deg, #4338ca, #3730a3);
+  border-color: #312e81;
+  box-shadow: 0 4px 14px rgba(67, 56, 202, 0.28);
 }
 
-.btn-primary:hover:not(:disabled),
-.btn-cyan:hover:not(:disabled),
+[data-theme="dark"] .btn-primary {
+  background: linear-gradient(180deg, #6366f1, #4f46e5);
+  color: #ffffff;
+  border-color: #6366f1;
+  box-shadow: 0 2px 12px rgba(99, 102, 241, 0.28);
+}
+
+[data-theme="dark"] .btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #818cf8, #6366f1);
+  border-color: #818cf8;
+}
+
+.btn-cyan {
+  background: #eef2ff;
+  color: #3730a3;
+  border: 1px solid #c7d2fe;
+  box-shadow: 0 1px 3px rgba(67, 56, 202, 0.08);
+}
+
+.btn-cyan:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: #e0e7ff;
+  border-color: #a5b4fc;
+}
+
+[data-theme="dark"] .btn-cyan {
+  background: rgba(99, 102, 241, 0.16);
+  color: #e0e7ff;
+  border-color: rgba(129, 140, 248, 0.36);
+}
+
+[data-theme="dark"] .btn-cyan:hover:not(:disabled) {
+  background: rgba(99, 102, 241, 0.26);
+  border-color: rgba(129, 140, 248, 0.55);
+}
+
+.btn-emerald {
+  background: #1e293b;
+  color: #ffffff;
+  border: 1px solid #0f172a;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+}
+
 .btn-emerald:hover:not(:disabled) {
   transform: translateY(-1px);
-  background: #000000;
-  border-color: #000000;
+  background: #0f172a;
+  border-color: #020617;
 }
 
-[data-theme="dark"] .btn-primary:hover:not(:disabled),
-[data-theme="dark"] .btn-cyan:hover:not(:disabled),
+[data-theme="dark"] .btn-emerald {
+  background: #334155;
+  color: #f8fafc;
+  border-color: #475569;
+}
+
 [data-theme="dark"] .btn-emerald:hover:not(:disabled) {
-  background: #ffffff;
-  border-color: #ffffff;
+  background: #475569;
+  border-color: #64748b;
 }
 
 .btn-secondary {
@@ -463,7 +504,8 @@ button:disabled {
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: var(--surface-hover);
+  background: var(--surface-2);
+  border-color: #818cf8;
 }
 
 .btn-ghost {

@@ -28,8 +28,6 @@ import {
   generateDailyPlan
 } from './coach.js';
 
-const FEEDBACK_EMAIL = 'sangameshnidode58@gmail.com';
-
 const escapeHtml = (str) => String(str ?? '')
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
@@ -1357,12 +1355,15 @@ function renderHome() {
 
       <div class="feedback-cta-card">
         <div>
-          <strong style="font-size:1rem">💡 Have ideas to improve RankRush?</strong>
+          <strong style="font-size:1rem">💡 Feedback, Features &amp; Promotions</strong>
           <div class="muted" style="font-size:0.86rem;margin-top:2px">
-            Suggest new topics, features, or report a question fix — feedback goes to <strong>${FEEDBACK_EMAIL}</strong>.
+            Suggest new topics, report a question fix, or promote your coaching institute, books &amp; study material on RankRush.
           </div>
         </div>
-        <button class="btn btn-secondary" id="home-feedback-btn">Send Feedback →</button>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button class="btn btn-secondary" id="home-feedback-btn">💡 Send Feedback</button>
+          <button class="btn btn-cyan" id="home-advertise-btn">📢 Advertise / Promote</button>
+        </div>
       </div>
     </div>
   `;
@@ -1391,7 +1392,8 @@ function renderHome() {
     state.view = 'coach';
     render();
   });
-  document.getElementById('home-feedback-btn')?.addEventListener('click', openFeedbackModal);
+  document.getElementById('home-feedback-btn')?.addEventListener('click', () => openFeedbackModal('feedback'));
+  document.getElementById('home-advertise-btn')?.addEventListener('click', () => openFeedbackModal('advertise'));
 
   const joinHandler = () => {
     const code = (document.getElementById('home-join-code')?.value || '').trim().toUpperCase();
@@ -3085,7 +3087,7 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
           ${tab === 'register' ? `
             <div class="setting-group">
               <div class="setting-label"><span>Unique User ID</span><span>3–24 chars, must be unique</span></div>
-              <input class="input" id="reg-uid" maxlength="24" autocomplete="username" placeholder="e.g. sangamesh, rahul_99" />
+              <input class="input" id="reg-uid" maxlength="24" autocomplete="username" placeholder="e.g. rahul_99, priya.upsc" />
             </div>
             <div class="setting-group">
               <div class="setting-label"><span>Display Nickname (optional)</span><span>Shown on leaderboard</span></div>
@@ -3231,115 +3233,164 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
   draw();
 }
 
-// ---------------- FEEDBACK MODAL ----------------
-function openFeedbackModal() {
+// ---------------- FEEDBACK & ADVERTISE MODAL (NO PUBLIC EMAIL SHOWN) ----------------
+function openFeedbackModal(initialMode = 'feedback') {
   const p = state.profile;
-  modalEl.innerHTML = `
-    <div class="modal-backdrop" id="fb-backdrop">
-      <div class="modal-card" role="dialog" aria-modal="true" aria-label="Send Feedback">
-        <div class="section-header" style="margin-bottom:14px">
-          <h2 class="section-title">💡 Feedback &amp; Feature Ideas</h2>
-          <button class="icon-btn" id="fb-close">✕</button>
-        </div>
-        <p class="muted" style="font-size:0.86rem;margin-top:0">
-          Tell us what new topics, features, or improvements you want on RankRush. Submissions are saved and addressed to <strong>${FEEDBACK_EMAIL}</strong>.
-        </p>
+  let mode = initialMode === 'advertise' ? 'advertise' : 'feedback';
 
-        <div id="fb-form-body">
-          <div class="setting-group">
-            <div class="setting-label"><span>Category</span></div>
-            <select class="input" id="fb-category">
-              <option value="New Feature">New Feature / Mode Idea</option>
-              <option value="New Topic / Questions">Add New Topic or Questions</option>
-              <option value="UI Improvement">UI / Design Improvement</option>
-              <option value="Question Fix">Report Wrong Question/Answer</option>
-              <option value="Bug Report">Bug Report</option>
-              <option value="Other">Other</option>
-            </select>
+  function draw() {
+    const isAd = mode === 'advertise';
+    modalEl.innerHTML = `
+      <div class="modal-backdrop" id="fb-backdrop">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-label="${isAd ? 'Advertise on RankRush' : 'Send Feedback'}">
+          <div class="section-header" style="margin-bottom:14px">
+            <h2 class="section-title">${isAd ? '📢 Advertise / Promote on RankRush' : '💡 Feedback &amp; Feature Ideas'}</h2>
+            <button class="icon-btn" id="fb-close">✕</button>
           </div>
-          <div class="setting-group">
-            <div class="setting-label"><span>Your Name</span></div>
-            <input class="input" id="fb-name" maxlength="40" value="${escapeHtml(p.nickname)}" />
+
+          <div class="auth-tabs" style="margin-bottom:14px">
+            <button class="auth-tab ${!isAd ? 'active' : ''}" id="fb-tab-feedback">💡 Feedback</button>
+            <button class="auth-tab ${isAd ? 'active' : ''}" id="fb-tab-advertise">📢 Advertise / Promote</button>
           </div>
-          <div class="setting-group">
-            <div class="setting-label"><span>Your Email (optional, for reply)</span></div>
-            <input class="input" id="fb-email" type="email" maxlength="120" placeholder="you@example.com" />
-          </div>
-          <div class="setting-group">
-            <div class="setting-label"><span>What can we add or improve?</span></div>
-            <textarea class="input" id="fb-message" maxlength="2000" placeholder="Example: Add Current Affairs, voice timer, tournament bracket, or a specific competitive exam…"></textarea>
-          </div>
-          <div id="fb-err"></div>
-          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
-            <button class="btn btn-secondary" id="fb-cancel">Cancel</button>
-            <button class="btn btn-primary" id="fb-submit">Send Feedback</button>
+
+          <p class="muted" style="font-size:0.86rem;margin-top:0">
+            ${isAd
+              ? 'Promote your <strong>coaching institute, books, test series, or study courses</strong> to competitive exam aspirants on RankRush. Leave your contact details and our team will reach out privately.'
+              : 'Tell us what new topics, features, or question fixes you want on RankRush. Messages are sent privately to our team.'}
+          </p>
+
+          <div id="fb-form-body">
+            ${isAd ? `
+              <div class="setting-group">
+                <div class="setting-label"><span>What do you want to promote?</span></div>
+                <select class="input" id="fb-category">
+                  <option value="Ad: Coaching Institute">Coaching Institute / Classes</option>
+                  <option value="Ad: Books & Study Material">Books / Notes / Study Material</option>
+                  <option value="Ad: Test Series / Mock">Sponsored Test Series / Mock Pack</option>
+                  <option value="Ad: EdTech / App / Course">EdTech App / Online Course</option>
+                  <option value="Ad: Other Promotion">Other Promotion / Partnership</option>
+                </select>
+              </div>
+              <div class="setting-group">
+                <div class="setting-label"><span>Institute / Brand / Book Name</span></div>
+                <input class="input" id="fb-brand" maxlength="60" placeholder="e.g. Apex IAS Academy or Indian Polity Handbook" />
+              </div>
+              <div class="setting-group">
+                <div class="setting-label"><span>Your Name</span></div>
+                <input class="input" id="fb-name" maxlength="40" value="${escapeHtml(p.nickname)}" />
+              </div>
+              <div class="setting-group">
+                <div class="setting-label"><span>Your Email or Phone (required so we can reply)</span></div>
+                <input class="input" id="fb-email" maxlength="120" placeholder="name@example.com or +91 XXXXX XXXXX" />
+              </div>
+              <div class="setting-group">
+                <div class="setting-label"><span>Campaign Details / Budget / Target Exam</span></div>
+                <textarea class="input" id="fb-message" maxlength="2000" placeholder="Tell us your target exam (UPSC, SSC, KPSC, Banking, GATE, JEE), promotion details, duration, and approximate budget…"></textarea>
+              </div>
+            ` : `
+              <div class="setting-group">
+                <div class="setting-label"><span>Category</span></div>
+                <select class="input" id="fb-category">
+                  <option value="New Feature">New Feature / Mode Idea</option>
+                  <option value="New Topic / Questions">Add New Topic or Questions</option>
+                  <option value="UI Improvement">UI / Design Improvement</option>
+                  <option value="Question Fix">Report Wrong Question/Answer</option>
+                  <option value="Bug Report">Bug Report</option>
+                  <option value="Advertise / Promote">Advertise / Promote Books or Coaching</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div class="setting-group">
+                <div class="setting-label"><span>Your Name</span></div>
+                <input class="input" id="fb-name" maxlength="40" value="${escapeHtml(p.nickname)}" />
+              </div>
+              <div class="setting-group">
+                <div class="setting-label"><span>Your Email (optional, for reply)</span></div>
+                <input class="input" id="fb-email" type="email" maxlength="120" placeholder="you@example.com" />
+              </div>
+              <div class="setting-group">
+                <div class="setting-label"><span>What can we add or improve?</span></div>
+                <textarea class="input" id="fb-message" maxlength="2000" placeholder="Example: Add Current Affairs, tournament bracket, or a specific competitive exam…"></textarea>
+              </div>
+            `}
+            <div id="fb-err"></div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+              <button class="btn btn-secondary" id="fb-cancel">Cancel</button>
+              <button class="btn btn-primary" id="fb-submit">${isAd ? 'Submit Promotion Inquiry' : 'Send Feedback'}</button>
+            </div>
           </div>
         </div>
       </div>
-    </div>
-  `;
+    `;
 
-  const close = () => { modalEl.innerHTML = ''; };
-  document.getElementById('fb-close')?.addEventListener('click', close);
-  document.getElementById('fb-cancel')?.addEventListener('click', close);
-  document.getElementById('fb-backdrop')?.addEventListener('click', (e) => {
-    if (e.target.id === 'fb-backdrop') close();
-  });
+    const close = () => { modalEl.innerHTML = ''; };
+    document.getElementById('fb-close')?.addEventListener('click', close);
+    document.getElementById('fb-cancel')?.addEventListener('click', close);
+    document.getElementById('fb-backdrop')?.addEventListener('click', (e) => {
+      if (e.target.id === 'fb-backdrop') close();
+    });
+    document.getElementById('fb-tab-feedback')?.addEventListener('click', () => { mode = 'feedback'; draw(); });
+    document.getElementById('fb-tab-advertise')?.addEventListener('click', () => { mode = 'advertise'; draw(); });
 
-  document.getElementById('fb-submit')?.addEventListener('click', async () => {
-    const category = document.getElementById('fb-category')?.value || 'New Feature';
-    const senderName = (document.getElementById('fb-name')?.value || p.nickname).trim();
-    const senderEmail = (document.getElementById('fb-email')?.value || '').trim();
-    const message = (document.getElementById('fb-message')?.value || '').trim();
-    const errEl = document.getElementById('fb-err');
-    if (message.length < 5) {
-      if (errEl) errEl.innerHTML = `<div class="auth-error">Please write at least 5 characters.</div>`;
-      return;
-    }
-    try {
-      const res = await fetch('/api/feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          category,
-          senderName,
-          senderEmail,
-          message,
-          playerId: state.auth?.uniqueId || p.playerId
-        })
-      });
-      const data = await res.json();
-      if (!data.ok) {
-        if (errEl) errEl.innerHTML = `<div class="auth-error">${escapeHtml(data.error || 'Could not submit feedback.')}</div>`;
+    document.getElementById('fb-submit')?.addEventListener('click', async () => {
+      const category = document.getElementById('fb-category')?.value || (isAd ? 'Ad: Other Promotion' : 'New Feature');
+      const brand = (document.getElementById('fb-brand')?.value || '').trim();
+      const senderName = (document.getElementById('fb-name')?.value || p.nickname).trim();
+      const senderEmail = (document.getElementById('fb-email')?.value || '').trim();
+      const rawMsg = (document.getElementById('fb-message')?.value || '').trim();
+      const message = isAd && brand ? `Brand / Book / Institute: ${brand}\n${rawMsg}` : rawMsg;
+      const errEl = document.getElementById('fb-err');
+      if (isAd && senderEmail.length < 5) {
+        if (errEl) errEl.innerHTML = `<div class="auth-error">Please enter your email or phone number so we can reply.</div>`;
         return;
       }
-      sound.correct(1);
-      const bodyEl = document.getElementById('fb-form-body');
-      if (bodyEl) {
-        bodyEl.innerHTML = `
-          <div class="credential-card" style="border-color:var(--emerald)">
-            <div style="font-size:1.8rem">✅</div>
-            <strong style="display:block;font-size:1.05rem;margin-top:6px">
-              ${data.emailed ? 'Sent directly to email!' : 'Feedback saved!'}
-            </strong>
-            <p class="muted" style="font-size:0.86rem;margin:6px 0 14px">
-              ${data.emailed
-                ? `Delivered to <strong>${escapeHtml(data.recipient || FEEDBACK_EMAIL)}</strong>. Thank you!`
-                : `Saved on the server. Click below to also send it directly via your email app to <strong>${escapeHtml(data.recipient || FEEDBACK_EMAIL)}</strong>.`}
-            </p>
-            ${!data.emailed && data.emailError ? `<div class="auth-error" style="text-align:left;font-size:0.78rem;margin:0 0 12px">${escapeHtml(data.emailError)}</div>` : ''}
-            <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px">
-              <a class="btn btn-primary" href="${escapeHtml(data.mailtoUrl)}">📧 Open Email App</a>
-              <button class="btn btn-secondary" id="fb-done-close">Done</button>
-            </div>
-          </div>
-        `;
-        document.getElementById('fb-done-close')?.addEventListener('click', close);
+      if (rawMsg.length < 5) {
+        if (errEl) errEl.innerHTML = `<div class="auth-error">Please write at least 5 characters.</div>`;
+        return;
       }
-    } catch {
-      if (errEl) errEl.innerHTML = `<div class="auth-error">Network error. Try again.</div>`;
-    }
-  });
+      try {
+        const res = await fetch('/api/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            category,
+            senderName,
+            senderEmail,
+            message,
+            playerId: state.auth?.uniqueId || p.playerId
+          })
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          if (errEl) errEl.innerHTML = `<div class="auth-error">${escapeHtml(data.error || 'Could not submit message.')}</div>`;
+          return;
+        }
+        sound.correct(1);
+        const bodyEl = document.getElementById('fb-form-body');
+        if (bodyEl) {
+          bodyEl.innerHTML = `
+            <div class="credential-card" style="border-color:var(--emerald)">
+              <div style="font-size:1.8rem">✅</div>
+              <strong style="display:block;font-size:1.05rem;margin-top:6px">
+                ${isAd ? 'Promotion inquiry received!' : 'Thank you for your feedback!'}
+              </strong>
+              <p class="muted" style="font-size:0.86rem;margin:6px 0 14px">
+                ${data.emailed
+                  ? 'Delivered privately to the RankRush team. We’ll get back to you soon if you shared contact details.'
+                  : 'Your message has been saved privately on our server. Thank you for reaching out!'}
+              </p>
+              <button class="btn btn-primary" id="fb-done-close">Done</button>
+            </div>
+          `;
+          document.getElementById('fb-done-close')?.addEventListener('click', close);
+        }
+      } catch {
+        if (errEl) errEl.innerHTML = `<div class="auth-error">Network error. Try again.</div>`;
+      }
+    });
+  }
+
+  draw();
 }
 
 function renderFooter() {
@@ -3347,12 +3398,13 @@ function renderFooter() {
   const total = state.meta?.totalQuestions;
   footerEl.innerHTML = `
     <div><strong>RankRush</strong> • ${total ? `${total.toLocaleString()} verified` : '100,000+ verified'} competitive exam questions across 6 topics</div>
-    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-      <button class="btn btn-ghost btn-sm" id="footer-feedback">💡 Suggest Features / Feedback</button>
-      <a href="mailto:${FEEDBACK_EMAIL}" style="color:var(--primary);font-weight:600;text-decoration:none">${FEEDBACK_EMAIL}</a>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <button class="btn btn-ghost btn-sm" id="footer-feedback">💡 Feedback</button>
+      <button class="btn btn-cyan btn-sm" id="footer-advertise">📢 Advertise / Promote</button>
     </div>
   `;
-  document.getElementById('footer-feedback')?.addEventListener('click', openFeedbackModal);
+  document.getElementById('footer-feedback')?.addEventListener('click', () => openFeedbackModal('feedback'));
+  document.getElementById('footer-advertise')?.addEventListener('click', () => openFeedbackModal('advertise'));
 }
 
 let lastRenderedView = null;
