@@ -1,4 +1,23 @@
 const STORAGE_KEY = 'rankrush_profile_v1';
+const AUTH_KEY = 'rankrush_auth_v1';
+
+export function loadAuth() {
+  try {
+    const raw = localStorage.getItem(AUTH_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAuth(auth) {
+  try {
+    if (auth) localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
+    else localStorage.removeItem(AUTH_KEY);
+  } catch {
+    // ignore quota issues
+  }
+}
 
 export const TITLE_RULES = [
   { id: 'contender', name: 'Arena Rookie', badge: '🎯', color: '#94a3b8', desc: 'Join the RankRush arena', check: () => true },

@@ -5,14 +5,19 @@ import {
   TITLE_RULES,
   loadProfile,
   saveProfile,
+  loadAuth,
+  saveAuth,
   todayKey,
   getLevelInfo,
   getEquippedTitle,
   getPublicIdentity,
   recordMatchResult,
   getLastNDays,
-  createDefaultProfile
+  createDefaultProfile,
+  recomputeDayStreak
 } from './profile.js';
+
+const FEEDBACK_EMAIL = 'sangameshnidode58@gmail.com';
 
 const escapeHtml = (str) => String(str ?? '')
   .replace(/&/g, '&amp;')
@@ -25,9 +30,10 @@ const OPTION_KEYS = ['A', 'B', 'C', 'D'];
 
 const state = {
   view: 'home', // home | setup | lobby | quiz | results | leaderboard | stats
-  theme: localStorage.getItem('rankrush_theme') || 'dark',
+  theme: localStorage.getItem('rankrush_theme_v2') || 'light',
   meta: null,
   profile: loadProfile(),
+  auth: loadAuth(), // { uniqueId, token } | null
   setupMode: 'bot', // multiplayer | bot | solo
   settings: {
     topics: ['history', 'geography', 'mathematics', 'coding', 'aptitude', 'competitive'],
@@ -71,6 +77,7 @@ document.documentElement.setAttribute('data-theme', state.theme);
 
 const topbarEl = document.getElementById('topbar');
 const rootEl = document.getElementById('app-root');
+const footerEl = document.getElementById('site-footer');
 const modalEl = document.getElementById('modal-root');
 const toastEl = document.getElementById('toast-container');
 const reactionEl = document.getElementById('floating-reactions');
@@ -176,6 +183,20 @@ async function syncStatsToServer() {
   try {
     const p = state.profile;
     const t = getEquippedTitle(p);
+    if (state.auth?.uniqueId && state.auth?.token) {
+      await fetch('/api/auth/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uniqueId: state.auth.uniqueId,
+          token: state.auth.token,
+          profile: p,
+          titleName: t.name,
+          titleColor: t.color
+        })
+      });
+      return;
+    }
     await fetch('/api/leaderboard/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -567,6 +588,54 @@ function applyLocalPlayerAnswer(player, optionIdx, limitSec) {
 
   updateLiveSidebar();
 
+  // In Battle Robot mode, as soon as the human submits their answer,
+  // end the timer immediately, resolve all remaining bots right away, and reveal!
+  if (!player.isBot && game.mode === 'bot') {
+    const remainingBots = game.players.filter(p => p.isBot && !p.answeredCurrent);
+    for (const bot of remainingBots) {
+      const bp = bot.botProfile;
+      const right = Math.random() < bp.accuracy;
+      let pick = q.answer;
+      if (!right) {
+        const wrongs = [0, 1, 2, 3].filter(i => i !== q.answer);
+        pick = wrongs[Math.floor(Math.random() * wrongs.length)];
+      }
+      const simRatio = bp.minTimeRatio + Math.random() * (bp.maxTimeRatio - bp.minTimeRatio);
+      const simTime = limitSec > 0 ? Math.min(limitSec, Math.max(0.5, limitSec * simRatio)) : 4;
+      bot.answeredCurrent = true;
+      bot.lastAnswer = pick;
+      if (pick === q.answer) {
+        bot.correct++;
+        bot.streak++;
+        bot.bestStreak = Math.max(bot.bestStreak, bot.streak);
+        bot.totalTimeSec += simTime;
+        const bPts = scoreAnswer({
+          isCorrect: true,
+          timeTakenSec: simTime,
+          timeLimitSec: limitSec,
+          streak: bot.streak,
+          negativeMarking: game.settings.negativeMarking
+        });
+        bot.score += bPts;
+        bot.lastDelta = bPts;
+      } else {
+        bot.wrong++;
+        bot.streak = 0;
+        const bPts = scoreAnswer({
+          isCorrect: false,
+          timeTakenSec: simTime,
+          timeLimitSec: limitSec,
+          streak: 0,
+          negativeMarking: game.settings.negativeMarking
+        });
+        bot.score = Math.max(0, bot.score + bPts);
+        bot.lastDelta = bPts;
+      }
+    }
+    revealBotRound();
+    return;
+  }
+
   if (game.players.every(p => p.answeredCurrent)) {
     revealBotRound();
   } else if (!player.isBot) {
@@ -846,16 +915,21 @@ function renderTopbar() {
     <div class="topbar-right">
       <span class="stat-pill streak" title="Daily study streak">🔥 ${p.currentDayStreak}d</span>
       <span class="stat-pill xp" title="Level ${lvl.level} • ${p.xp} XP">LVL ${lvl.level}</span>
+      <button class="icon-btn" id="btn-feedback" title="Send feedback & feature ideas">💡</button>
       <button class="icon-btn" id="btn-mute" title="${sound.isMuted() ? 'Unmute SFX' : 'Mute SFX'}">
         ${sound.isMuted() ? icon('mute') : icon('volume')}
       </button>
-      <button class="icon-btn" id="btn-theme" title="Toggle theme">
+      <button class="icon-btn" id="btn-theme" title="Switch to ${state.theme === 'dark' ? 'light' : 'dark'} mode">
         ${state.theme === 'dark' ? icon('sun') : icon('moon')}
       </button>
-      <button class="profile-chip" id="btn-open-profile" title="Edit nickname, avatar & title" ${inMatch ? '' : ''}>
-        <span class="profile-avatar">${escapeHtml(p.avatar)}</span>
-        <span class="profile-chip-name">${escapeHtml(p.nickname)}</span>
-      </button>
+      ${state.auth ? `
+        <button class="profile-chip" id="btn-open-profile" title="Profile (${escapeHtml(state.auth.uniqueId)})">
+          <span class="profile-avatar">${escapeHtml(p.avatar)}</span>
+          <span class="profile-chip-name">${escapeHtml(p.nickname)}</span>
+        </button>
+      ` : `
+        <button class="btn btn-primary btn-sm" id="btn-open-auth">Sign In</button>
+      `}
     </div>
   `;
 
@@ -888,16 +962,26 @@ function renderTopbar() {
     renderTopbar();
   });
 
+  document.getElementById('btn-feedback')?.addEventListener('click', () => {
+    sound.click();
+    openFeedbackModal();
+  });
+
   document.getElementById('btn-theme')?.addEventListener('click', () => {
     state.theme = state.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', state.theme);
-    localStorage.setItem('rankrush_theme', state.theme);
+    localStorage.setItem('rankrush_theme_v2', state.theme);
     renderTopbar();
   });
 
   document.getElementById('btn-open-profile')?.addEventListener('click', () => {
     sound.click();
     openProfileModal();
+  });
+
+  document.getElementById('btn-open-auth')?.addEventListener('click', () => {
+    sound.click();
+    openAuthModal('login');
   });
 }
 
@@ -916,8 +1000,16 @@ function renderHome() {
     <div class="fade-in">
       <div class="hero-grid">
         <section class="hero-card">
-          <div class="hero-eyebrow">⚡ ${state.meta?.totalQuestions || 180}+ Competitive Exam Questions</div>
+          <div class="hero-eyebrow">📚 ${state.meta?.totalQuestions || 180} Verified Questions • 6 Competitive Topics</div>
           <h1 class="hero-title">Welcome back, ${escapeHtml(p.nickname)}!</h1>
+          ${state.auth ? `
+            <div style="margin-bottom:10px"><span class="uid-pill">ID: ${escapeHtml(state.auth.uniqueId)}</span></div>
+          ` : `
+            <div style="margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+              <button class="btn btn-secondary btn-sm" id="home-create-account">🆕 Create Account (Get Unique ID)</button>
+              <button class="btn btn-ghost btn-sm" id="home-sign-in">Sign In with ID</button>
+            </div>
+          `}
           <p class="hero-sub">
             Battle friends in real-time rooms, challenge AI robots with competitive banter, or sharpen your speed across History, Geography, Math, Coding, Aptitude &amp; Exam GK.
           </p>
@@ -1037,6 +1129,16 @@ function renderHome() {
           <span>Math &amp; Aptitude • 10 Qs • 30s timer</span>
         </button>
       </div>
+
+      <div class="feedback-cta-card">
+        <div>
+          <strong style="font-size:1rem">💡 Have ideas to improve RankRush?</strong>
+          <div class="muted" style="font-size:0.86rem;margin-top:2px">
+            Suggest new topics, features, or report a question fix — feedback goes to <strong>${FEEDBACK_EMAIL}</strong>.
+          </div>
+        </div>
+        <button class="btn btn-secondary" id="home-feedback-btn">Send Feedback →</button>
+      </div>
     </div>
   `;
 
@@ -1057,6 +1159,9 @@ function renderHome() {
   document.getElementById('home-solo-test')?.addEventListener('click', () => goSetup('solo'));
   document.getElementById('card-mode-solo')?.addEventListener('click', () => goSetup('solo'));
   document.getElementById('home-edit-nick')?.addEventListener('click', openProfileModal);
+  document.getElementById('home-create-account')?.addEventListener('click', () => openAuthModal('register'));
+  document.getElementById('home-sign-in')?.addEventListener('click', () => openAuthModal('login'));
+  document.getElementById('home-feedback-btn')?.addEventListener('click', openFeedbackModal);
 
   const joinHandler = () => {
     const code = (document.getElementById('home-join-code')?.value || '').trim().toUpperCase();
@@ -1205,9 +1310,9 @@ function renderSetup() {
           </div>
 
           <div class="setting-group">
-            <div class="setting-label"><span>Question Count</span></div>
+            <div class="setting-label"><span>Question Count</span><span>${state.meta?.totalQuestions || 180} total in bank</span></div>
             <div class="chip-row">
-              ${[5, 10, 15, 20].map(c => `
+              ${[5, 10, 15, 20, 30].map(c => `
                 <button class="chip ${s.questionCount === c ? 'active' : ''}" data-qcount="${c}">${c} Qs</button>
               `).join('')}
             </div>
@@ -1659,7 +1764,7 @@ function renderQuiz() {
               ` : ''}
             ` : `
               <span class="muted" style="font-size:0.84rem">
-                ${isReveal ? 'Press Enter or click Next to continue.' : (chosen !== null ? 'Locked in! Waiting for robots…' : 'Keys 1–4 or A–D for rapid answers!')}
+                ${isReveal ? 'Press Enter or click Next to continue.' : 'Pick an answer to stop the timer immediately and reveal results!'}
               </span>
               ${isReveal ? `
                 <button class="btn btn-primary" id="bot-next">${idx + 1 < total ? 'Next Question →' : 'View Podium 🏆'}</button>
@@ -2276,6 +2381,21 @@ function openProfileModal() {
           <button class="icon-btn" id="modal-close">✕</button>
         </div>
 
+        ${state.auth ? `
+          <div class="toggle-row" style="margin-bottom:16px">
+            <div>
+              <strong>Your Unique Account ID</strong>
+              <small>Use this ID + your password to sign in anytime (no password reset)</small>
+            </div>
+            <button class="uid-pill" id="prof-copy-uid" title="Click to copy ID">${escapeHtml(state.auth.uniqueId)} ${icon('copy')}</button>
+          </div>
+        ` : `
+          <div class="warning-box" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+            <span>Playing as <strong>Guest</strong>. Create an account to get a Unique ID &amp; save progress.</span>
+            <button class="btn btn-primary btn-sm" id="prof-open-auth">Create / Sign In</button>
+          </div>
+        `}
+
         <div class="setting-group">
           <div class="setting-label"><span>Nickname</span><span>Shown to friends &amp; leaderboard</span></div>
           <input class="input" id="prof-nick" maxlength="20" value="${escapeHtml(p.nickname)}" placeholder="Enter your competitive nickname" />
@@ -2304,8 +2424,11 @@ function openProfileModal() {
           <input class="input" id="prof-goal" type="number" min="5" max="100" step="5" value="${p.dailyGoal}" />
         </div>
 
-        <div style="display:flex;justify-content:space-between;gap:10px;margin-top:20px">
-          <button class="btn btn-danger btn-sm" id="prof-reset">Reset Stats</button>
+        <div style="display:flex;justify-content:space-between;gap:10px;margin-top:20px;flex-wrap:wrap">
+          <div style="display:flex;gap:8px">
+            ${state.auth ? `<button class="btn btn-secondary btn-sm" id="prof-logout">Sign Out</button>` : ''}
+            <button class="btn btn-danger btn-sm" id="prof-reset">Reset Stats</button>
+          </div>
           <div style="display:flex;gap:8px">
             <button class="btn btn-secondary" id="modal-cancel">Cancel</button>
             <button class="btn btn-primary" id="prof-save">Save Profile</button>
@@ -2350,6 +2473,24 @@ function openProfileModal() {
     render();
   });
 
+  document.getElementById('prof-copy-uid')?.addEventListener('click', () => {
+    if (state.auth?.uniqueId) copyText(state.auth.uniqueId, `Unique ID ${state.auth.uniqueId} copied!`);
+  });
+  document.getElementById('prof-open-auth')?.addEventListener('click', () => {
+    close();
+    openAuthModal('register');
+  });
+  document.getElementById('prof-logout')?.addEventListener('click', () => {
+    if (!confirm('Sign out? Make sure you remember your Unique ID and password (no forgot-password option).')) return;
+    state.auth = null;
+    saveAuth(null);
+    state.profile = createDefaultProfile();
+    saveProfile(state.profile);
+    close();
+    showToast('Signed out.', 'info');
+    render();
+  });
+
   document.getElementById('prof-reset')?.addEventListener('click', () => {
     if (!confirm('Reset all local stats, streaks, and match history?')) return;
     state.profile = createDefaultProfile();
@@ -2378,10 +2519,309 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+// ---------------- AUTH MODAL (UNIQUE ID + PASSWORD, NO FORGOT PASSWORD) ----------------
+function openAuthModal(initialTab = 'register', canDismiss = true) {
+  let tab = initialTab; // 'register' | 'login' | 'created'
+  let createdCreds = null;
+  let errorMsg = '';
+  let pickedAvatar = state.profile.avatar || '🔥';
+
+  function draw() {
+    modalEl.innerHTML = `
+      <div class="modal-backdrop" id="auth-backdrop">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-label="RankRush Account">
+          <div class="section-header" style="margin-bottom:14px">
+            <h2 class="section-title">${tab === 'created' ? 'Save Your Unique ID!' : tab === 'login' ? 'Sign In to RankRush' : 'Create Your Account'}</h2>
+            ${canDismiss ? `<button class="icon-btn" id="auth-close">✕</button>` : ''}
+          </div>
+
+          ${tab === 'created' && createdCreds ? `
+            <p class="muted" style="font-size:0.9rem;margin-top:0">Your account is ready! Use this <strong>Unique ID</strong> and your password whenever you sign in.</p>
+            <div class="credential-card">
+              <div class="muted" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em">Your Unique Player ID</div>
+              <div class="credential-id">${escapeHtml(createdCreds.uniqueId)}</div>
+              <button class="btn btn-secondary btn-sm" id="auth-copy-id">${icon('copy')} Copy Unique ID</button>
+            </div>
+            <div class="warning-box">
+              <strong>⚠️ Remember your password &amp; ID!</strong><br />
+              There is <strong>no Forgot Password option</strong>. Please write down or save <code>${escapeHtml(createdCreds.uniqueId)}</code> and your password before continuing.
+            </div>
+            <button class="btn btn-primary btn-lg" id="auth-done" style="width:100%">I Saved My ID &amp; Password — Enter Arena</button>
+          ` : `
+            <div class="auth-tabs">
+              <button class="auth-tab ${tab === 'register' ? 'active' : ''}" id="tab-register">New User (Create)</button>
+              <button class="auth-tab ${tab === 'login' ? 'active' : ''}" id="tab-login">Existing User (Sign In)</button>
+            </div>
+
+            <div class="warning-box">
+              <strong>⚠️ No Forgot Password Option:</strong> Save your generated <strong>Unique ID</strong> and remember your password — accounts cannot be recovered if lost.
+            </div>
+
+            ${errorMsg ? `<div class="auth-error">${escapeHtml(errorMsg)}</div>` : ''}
+
+            ${tab === 'register' ? `
+              <div class="setting-group">
+                <div class="setting-label"><span>Nickname</span></div>
+                <input class="input" id="reg-nick" maxlength="20" value="${escapeHtml(state.profile.nickname)}" placeholder="Choose your display nickname" />
+              </div>
+              <div class="setting-group">
+                <div class="setting-label"><span>Avatar</span></div>
+                <div class="avatar-picker">
+                  ${state.meta.avatars.map(av => `<button class="avatar-opt ${av === pickedAvatar ? 'selected' : ''}" data-reg-av="${av}">${av}</button>`).join('')}
+                </div>
+              </div>
+              <div class="setting-group">
+                <div class="setting-label"><span>Password (min 4 chars)</span><span>Remember this!</span></div>
+                <input class="input" id="reg-pass" type="password" minlength="4" placeholder="Create a password you will remember" />
+              </div>
+              <button class="btn btn-primary btn-lg" id="btn-do-register" style="width:100%">Create Account &amp; Get Unique ID</button>
+            ` : `
+              <div class="setting-group">
+                <div class="setting-label"><span>Your Unique ID</span><span>e.g. RR-7K4M92</span></div>
+                <input class="input input-code" id="login-uid" style="max-width:none;text-align:left;letter-spacing:0.1em" placeholder="RR-XXXXXX" />
+              </div>
+              <div class="setting-group">
+                <div class="setting-label"><span>Password</span></div>
+                <input class="input" id="login-pass" type="password" placeholder="Enter your password" />
+              </div>
+              <button class="btn btn-primary btn-lg" id="btn-do-login" style="width:100%">Sign In</button>
+            `}
+
+            ${canDismiss ? `<button class="btn btn-ghost btn-sm" id="auth-guest" style="width:100%;margin-top:10px">Continue as Guest for now</button>` : ''}
+          `}
+        </div>
+      </div>
+    `;
+
+    const close = () => { modalEl.innerHTML = ''; };
+    document.getElementById('auth-close')?.addEventListener('click', close);
+    document.getElementById('auth-guest')?.addEventListener('click', () => {
+      localStorage.setItem('rankrush_guest_ok', '1');
+      close();
+    });
+    document.getElementById('auth-backdrop')?.addEventListener('click', (e) => {
+      if (canDismiss && e.target.id === 'auth-backdrop') close();
+    });
+    document.getElementById('tab-register')?.addEventListener('click', () => { tab = 'register'; errorMsg = ''; draw(); });
+    document.getElementById('tab-login')?.addEventListener('click', () => { tab = 'login'; errorMsg = ''; draw(); });
+    modalEl.querySelectorAll('[data-reg-av]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        pickedAvatar = btn.getAttribute('data-reg-av');
+        modalEl.querySelectorAll('[data-reg-av]').forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+      });
+    });
+
+    document.getElementById('btn-do-register')?.addEventListener('click', async () => {
+      const nickname = (document.getElementById('reg-nick')?.value || '').trim();
+      const password = document.getElementById('reg-pass')?.value || '';
+      errorMsg = '';
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nickname,
+            avatar: pickedAvatar,
+            password,
+            profileData: state.profile
+          })
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          errorMsg = data.error || 'Could not create account.';
+          draw();
+          return;
+        }
+        state.auth = { uniqueId: data.user.uniqueId, token: data.token };
+        saveAuth(state.auth);
+        state.profile = { ...createDefaultProfile(), ...data.user.profile };
+        recomputeDayStreak(state.profile);
+        saveProfile(state.profile);
+        createdCreds = { uniqueId: data.user.uniqueId };
+        tab = 'created';
+        sound.correct(2);
+        render();
+        draw();
+      } catch {
+        errorMsg = 'Server unreachable. Please try again.';
+        draw();
+      }
+    });
+
+    document.getElementById('btn-do-login')?.addEventListener('click', async () => {
+      const uniqueId = (document.getElementById('login-uid')?.value || '').trim().toUpperCase();
+      const password = document.getElementById('login-pass')?.value || '';
+      errorMsg = '';
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ uniqueId, password })
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          errorMsg = data.error || 'Invalid credentials.';
+          draw();
+          return;
+        }
+        state.auth = { uniqueId: data.user.uniqueId, token: data.token };
+        saveAuth(state.auth);
+        state.profile = { ...createDefaultProfile(), ...data.user.profile };
+        recomputeDayStreak(state.profile);
+        saveProfile(state.profile);
+        close();
+        sound.correct(2);
+        showToast(`Welcome back, ${state.profile.nickname} (${data.user.uniqueId})!`, 'success');
+        render();
+      } catch {
+        errorMsg = 'Server unreachable. Please try again.';
+        draw();
+      }
+    });
+
+    document.getElementById('auth-copy-id')?.addEventListener('click', () => {
+      if (createdCreds?.uniqueId) copyText(createdCreds.uniqueId, `Unique ID ${createdCreds.uniqueId} copied!`);
+    });
+    document.getElementById('auth-done')?.addEventListener('click', () => {
+      close();
+      showToast(`Signed in as ${state.profile.nickname} (${state.auth.uniqueId})`, 'success');
+      render();
+    });
+  }
+
+  draw();
+}
+
+// ---------------- FEEDBACK MODAL ----------------
+function openFeedbackModal() {
+  const p = state.profile;
+  modalEl.innerHTML = `
+    <div class="modal-backdrop" id="fb-backdrop">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-label="Send Feedback">
+        <div class="section-header" style="margin-bottom:14px">
+          <h2 class="section-title">💡 Feedback &amp; Feature Ideas</h2>
+          <button class="icon-btn" id="fb-close">✕</button>
+        </div>
+        <p class="muted" style="font-size:0.86rem;margin-top:0">
+          Tell us what new topics, features, or improvements you want on RankRush. Submissions are saved and addressed to <strong>${FEEDBACK_EMAIL}</strong>.
+        </p>
+
+        <div id="fb-form-body">
+          <div class="setting-group">
+            <div class="setting-label"><span>Category</span></div>
+            <select class="input" id="fb-category">
+              <option value="New Feature">New Feature / Mode Idea</option>
+              <option value="New Topic / Questions">Add New Topic or Questions</option>
+              <option value="UI Improvement">UI / Design Improvement</option>
+              <option value="Question Fix">Report Wrong Question/Answer</option>
+              <option value="Bug Report">Bug Report</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="setting-group">
+            <div class="setting-label"><span>Your Name</span></div>
+            <input class="input" id="fb-name" maxlength="40" value="${escapeHtml(p.nickname)}" />
+          </div>
+          <div class="setting-group">
+            <div class="setting-label"><span>Your Email (optional, for reply)</span></div>
+            <input class="input" id="fb-email" type="email" maxlength="120" placeholder="you@example.com" />
+          </div>
+          <div class="setting-group">
+            <div class="setting-label"><span>What can we add or improve?</span></div>
+            <textarea class="input" id="fb-message" maxlength="2000" placeholder="Example: Add Current Affairs, voice timer, tournament bracket, or a specific competitive exam…"></textarea>
+          </div>
+          <div id="fb-err"></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+            <button class="btn btn-secondary" id="fb-cancel">Cancel</button>
+            <button class="btn btn-primary" id="fb-submit">Send Feedback</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const close = () => { modalEl.innerHTML = ''; };
+  document.getElementById('fb-close')?.addEventListener('click', close);
+  document.getElementById('fb-cancel')?.addEventListener('click', close);
+  document.getElementById('fb-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'fb-backdrop') close();
+  });
+
+  document.getElementById('fb-submit')?.addEventListener('click', async () => {
+    const category = document.getElementById('fb-category')?.value || 'New Feature';
+    const senderName = (document.getElementById('fb-name')?.value || p.nickname).trim();
+    const senderEmail = (document.getElementById('fb-email')?.value || '').trim();
+    const message = (document.getElementById('fb-message')?.value || '').trim();
+    const errEl = document.getElementById('fb-err');
+    if (message.length < 5) {
+      if (errEl) errEl.innerHTML = `<div class="auth-error">Please write at least 5 characters.</div>`;
+      return;
+    }
+    try {
+      const res = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category,
+          senderName,
+          senderEmail,
+          message,
+          playerId: state.auth?.uniqueId || p.playerId
+        })
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        if (errEl) errEl.innerHTML = `<div class="auth-error">${escapeHtml(data.error || 'Could not submit feedback.')}</div>`;
+        return;
+      }
+      sound.correct(1);
+      const bodyEl = document.getElementById('fb-form-body');
+      if (bodyEl) {
+        bodyEl.innerHTML = `
+          <div class="credential-card" style="border-color:var(--emerald)">
+            <div style="font-size:1.8rem">✅</div>
+            <strong style="display:block;font-size:1.05rem;margin-top:6px">
+              ${data.emailed ? 'Sent directly to email!' : 'Feedback saved!'}
+            </strong>
+            <p class="muted" style="font-size:0.86rem;margin:6px 0 14px">
+              ${data.emailed
+                ? `Delivered to <strong>${FEEDBACK_EMAIL}</strong>. Thank you!`
+                : `Saved on the server. Click below to also send it directly via your email app to <strong>${FEEDBACK_EMAIL}</strong>.`}
+            </p>
+            <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px">
+              <a class="btn btn-primary" href="${escapeHtml(data.mailtoUrl)}">📧 Open Email App</a>
+              <button class="btn btn-secondary" id="fb-done-close">Done</button>
+            </div>
+          </div>
+        `;
+        document.getElementById('fb-done-close')?.addEventListener('click', close);
+      }
+    } catch {
+      if (errEl) errEl.innerHTML = `<div class="auth-error">Network error. Try again.</div>`;
+    }
+  });
+}
+
+function renderFooter() {
+  if (!footerEl) return;
+  const total = state.meta?.totalQuestions || 180;
+  footerEl.innerHTML = `
+    <div><strong>RankRush</strong> • ${total} verified competitive exam questions across 6 topics</div>
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <button class="btn btn-ghost btn-sm" id="footer-feedback">💡 Suggest Features / Feedback</button>
+      <a href="mailto:${FEEDBACK_EMAIL}" style="color:var(--primary);font-weight:600;text-decoration:none">${FEEDBACK_EMAIL}</a>
+    </div>
+  `;
+  document.getElementById('footer-feedback')?.addEventListener('click', openFeedbackModal);
+}
+
+let lastRenderedView = null;
 // ---------------- MAIN RENDER ----------------
 function render() {
   if (!state.meta) return;
   renderTopbar();
+  renderFooter();
   if (state.view === 'home') renderHome();
   else if (state.view === 'setup') renderSetup();
   else if (state.view === 'lobby') renderLobby();
@@ -2389,6 +2829,10 @@ function render() {
   else if (state.view === 'results') renderResults();
   else if (state.view === 'leaderboard') renderLeaderboard();
   else if (state.view === 'stats') renderStats();
+  if (state.view !== lastRenderedView) {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    lastRenderedView = state.view;
+  }
 }
 
 // ---------------- BOOT ----------------
@@ -2399,6 +2843,10 @@ async function init() {
     // Register player on leaderboard quietly if they have played before
     if (state.profile.matchesPlayed > 0) syncStatsToServer();
     render();
+    // Offer account creation / sign-in cleanly for brand-new unauthenticated users
+    if (!state.auth && !localStorage.getItem('rankrush_guest_ok')) {
+      openAuthModal('register', true);
+    }
   } catch (err) {
     rootEl.innerHTML = `<div class="card" style="max-width:520px;margin:60px auto;text-align:center">
       <h2>Could not reach RankRush server</h2>

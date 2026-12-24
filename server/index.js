@@ -15,7 +15,16 @@ import {
   getExamCounts,
   selectQuestions
 } from './data/questionBank.js';
-import { getLeaderboard, upsertPlayerStats } from './store.js';
+import {
+  getLeaderboard,
+  upsertPlayerStats,
+  registerUser,
+  loginUser,
+  syncUserProfile,
+  saveFeedback
+} from './store.js';
+
+const FEEDBACK_EMAIL = 'sangameshnidode58@gmail.com';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -65,6 +74,74 @@ app.post('/api/leaderboard/submit', (req, res) => {
   res.json({ ok: true, entry: saved, leaderboard: getLeaderboard('rating') });
 });
 
+// ---------------- AUTH API ----------------
+app.post('/api/auth/register', (req, res) => {
+  const result = registerUser(req.body || {});
+  if (!result.ok) return res.status(400).json(result);
+  res.status(201).json(result);
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const result = loginUser(req.body || {});
+  if (!result.ok) return res.status(401).json(result);
+  res.json(result);
+});
+
+app.post('/api/auth/sync', (req, res) => {
+  const result = syncUserProfile(req.body || {});
+  if (!result.ok) return res.status(401).json(result);
+  res.json(result);
+});
+
+// ---------------- FEEDBACK API ----------------
+app.post('/api/feedback', async (req, res) => {
+  const saved = saveFeedback(req.body || {});
+  if (!saved.ok) return res.status(400).json(saved);
+
+  const e = saved.entry;
+  const subject = `[RankRush Feedback] ${e.category} — from ${e.senderName}`;
+  const body = [
+    `Category: ${e.category}`,
+    `From: ${e.senderName}${e.playerId ? ` (${e.playerId})` : ''}`,
+    e.senderEmail ? `Reply Email: ${e.senderEmail}` : '',
+    '',
+    'Message:',
+    e.message
+  ].filter(Boolean).join('\n');
+
+  const mailtoUrl = `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
+  let emailed = false;
+  if (process.env.RESEND_API_KEY) {
+    try {
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          from: process.env.FEEDBACK_FROM || 'RankRush <onboarding@resend.dev>',
+          to: [FEEDBACK_EMAIL],
+          subject,
+          text: body
+        })
+      });
+      emailed = r.ok;
+    } catch {
+      emailed = false;
+    }
+  }
+
+  res.status(201).json({
+    ok: true,
+    id: e.id,
+    emailed,
+    recipient: FEEDBACK_EMAIL,
+    mailtoUrl
+  });
+});
+
 // ---------------- REAL-TIME MULTIPLAYER ----------------
 const rooms = new Map();
 const socketToRoom = new Map();
@@ -110,7 +187,7 @@ function sanitizeSettings(raw = {}, fallback = {}) {
   const topics = rawTopics && rawTopics.length ? rawTopics : TOPICS.map(t => t.id);
   const diff = ['mixed', 'easy', 'medium', 'hard'].includes(raw.difficulty) ? raw.difficulty : (fallback.difficulty || 'mixed');
   const examTag = EXAM_TAGS.includes(raw.examTag) ? raw.examTag : (fallback.examTag || 'All');
-  const questionCount = [5, 10, 15, 20].includes(Number(raw.questionCount)) ? Number(raw.questionCount) : (fallback.questionCount || 10);
+  const questionCount = [5, 10, 15, 20, 30].includes(Number(raw.questionCount)) ? Number(raw.questionCount) : (fallback.questionCount || 10);
   const timePerQuestion = [10, 15, 20, 30, 45].includes(Number(raw.timePerQuestion)) ? Number(raw.timePerQuestion) : (fallback.timePerQuestion || 20);
   const negativeMarking = typeof raw.negativeMarking === 'boolean' ? raw.negativeMarking : Boolean(fallback.negativeMarking);
   const botCount = Math.min(3, Math.max(0, Number(raw.botCount ?? fallback.botCount ?? 0)));

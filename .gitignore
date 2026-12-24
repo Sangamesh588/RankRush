@@ -3,5 +3,6 @@ node_modules/
 .env
 .env.*
 server/data/store.json
+server/data/rankrush-store.json
 *.log
 .DS_Store

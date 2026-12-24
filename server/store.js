@@ -1,11 +1,12 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const STORE_PATH = process.env.VERCEL
-  ? path.join('/tmp', 'rankrush-store.json')
-  : path.join(__dirname, 'data', 'store.json');
+const DATA_DIR = process.env.VERCEL ? '/tmp' : path.join(__dirname, 'data');
+const STORE_PATH = path.join(DATA_DIR, 'rankrush-store.json');
+const LEGACY_STORE_PATH = path.join(__dirname, 'data', 'store.json');
 
 const SEED_ENTRIES = [
   {
@@ -13,7 +14,7 @@ const SEED_ENTRIES = [
     nickname: 'KronosX',
     avatar: '⚡',
     title: 'Grandmaster Bot',
-    titleColor: '#ef4444',
+    titleColor: '#dc2626',
     isBot: true,
     rating: 1640,
     xp: 4820,
@@ -29,7 +30,7 @@ const SEED_ENTRIES = [
     nickname: 'VortexAI',
     avatar: '🧠',
     title: 'Exam Scholar',
-    titleColor: '#f59e0b',
+    titleColor: '#d97706',
     isBot: true,
     rating: 1380,
     xp: 3150,
@@ -45,7 +46,7 @@ const SEED_ENTRIES = [
     nickname: 'ByteNova',
     avatar: '🤖',
     title: 'Speed Rookie',
-    titleColor: '#10b981',
+    titleColor: '#0f766e',
     isBot: true,
     rating: 1090,
     xp: 1640,
@@ -58,21 +59,33 @@ const SEED_ENTRIES = [
   }
 ];
 
+function emptyStore() {
+  return {
+    players: [...SEED_ENTRIES],
+    users: {}, // uniqueId -> user record with passwordHash, salt, token, profile
+    feedback: [] // submitted feedback entries
+  };
+}
+
 function loadStore() {
   try {
-    if (!fs.existsSync(STORE_PATH)) {
-      const initial = { players: SEED_ENTRIES };
-      fs.writeFileSync(STORE_PATH, JSON.stringify(initial, null, 2), 'utf-8');
+    const readPath = fs.existsSync(STORE_PATH)
+      ? STORE_PATH
+      : (!process.env.VERCEL && fs.existsSync(LEGACY_STORE_PATH) ? LEGACY_STORE_PATH : null);
+    if (!readPath) {
+      const initial = emptyStore();
+      saveStore(initial);
       return initial;
     }
-    const raw = fs.readFileSync(STORE_PATH, 'utf-8');
+    const raw = fs.readFileSync(readPath, 'utf-8');
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed.players)) {
-      return { players: [...SEED_ENTRIES] };
-    }
-    return parsed;
+    return {
+      players: Array.isArray(parsed.players) ? parsed.players : [...SEED_ENTRIES],
+      users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
+      feedback: Array.isArray(parsed.feedback) ? parsed.feedback : []
+    };
   } catch {
-    return { players: [...SEED_ENTRIES] };
+    return emptyStore();
   }
 }
 
@@ -86,6 +99,180 @@ function saveStore(store) {
 
 let cache = loadStore();
 
+// ---------------- PASSWORD HELPERS ----------------
+function hashPassword(password, saltHex = crypto.randomBytes(16).toString('hex')) {
+  const hash = crypto.scryptSync(String(password), saltHex, 32).toString('hex');
+  return { salt: saltHex, hash };
+}
+
+function verifyPassword(password, salt, expectedHash) {
+  const actual = crypto.scryptSync(String(password), salt, 32);
+  const expected = Buffer.from(expectedHash, 'hex');
+  if (actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+function generateUniqueUserId() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let id = 'RR-';
+  for (let i = 0; i < 6; i++) {
+    id += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return cache.users[id] ? generateUniqueUserId() : id;
+}
+
+function makeToken() {
+  return crypto.randomBytes(24).toString('hex');
+}
+
+function publicUser(u) {
+  return {
+    uniqueId: u.uniqueId,
+    createdAt: u.createdAt,
+    profile: u.profile
+  };
+}
+
+// ---------------- AUTH ----------------
+export function registerUser({ nickname, avatar = '🔥', password, profileData = null }) {
+  const cleanNick = String(nickname || '').trim().slice(0, 20);
+  const cleanPass = String(password || '');
+  if (!cleanNick || cleanNick.length < 2) {
+    return { ok: false, error: 'Nickname must be at least 2 characters.' };
+  }
+  if (cleanPass.length < 4) {
+    return { ok: false, error: 'Password must be at least 4 characters.' };
+  }
+
+  const uniqueId = generateUniqueUserId();
+  const { salt, hash } = hashPassword(cleanPass);
+  const token = makeToken();
+
+  const baseProfile = profileData && typeof profileData === 'object' ? { ...profileData } : {};
+  const profile = {
+    playerId: uniqueId,
+    nickname: cleanNick,
+    avatar: String(avatar || '🔥').slice(0, 8),
+    equippedTitleId: baseProfile.equippedTitleId || 'contender',
+    unlockedTitles: Array.isArray(baseProfile.unlockedTitles) ? baseProfile.unlockedTitles : ['contender'],
+    dailyGoal: Math.max(5, Math.min(100, Number(baseProfile.dailyGoal) || 10)),
+    rating: Math.max(600, Number(baseProfile.rating) || 1000),
+    xp: Math.max(0, Number(baseProfile.xp) || 0),
+    totalCorrect: Math.max(0, Number(baseProfile.totalCorrect) || 0),
+    totalWrong: Math.max(0, Number(baseProfile.totalWrong) || 0),
+    totalSkipped: Math.max(0, Number(baseProfile.totalSkipped) || 0),
+    matchesPlayed: Math.max(0, Number(baseProfile.matchesPlayed) || 0),
+    wins: Math.max(0, Number(baseProfile.wins) || 0),
+    bestCombo: Math.max(0, Number(baseProfile.bestCombo) || 0),
+    bestFastMatch: Number(baseProfile.bestFastMatch) || 0,
+    perfectMatch: Boolean(baseProfile.perfectMatch),
+    beatHardBot: Boolean(baseProfile.beatHardBot),
+    currentDayStreak: Math.max(0, Number(baseProfile.currentDayStreak) || 0),
+    longestDayStreak: Math.max(0, Number(baseProfile.longestDayStreak) || 0),
+    lastActiveDate: baseProfile.lastActiveDate || null,
+    dailyLog: baseProfile.dailyLog && typeof baseProfile.dailyLog === 'object' ? baseProfile.dailyLog : {},
+    topicStats: baseProfile.topicStats && typeof baseProfile.topicStats === 'object' ? baseProfile.topicStats : {},
+    matchHistory: Array.isArray(baseProfile.matchHistory) ? baseProfile.matchHistory.slice(0, 20) : []
+  };
+
+  cache.users[uniqueId] = {
+    uniqueId,
+    salt,
+    passwordHash: hash,
+    token,
+    createdAt: Date.now(),
+    profile
+  };
+
+  upsertPlayerStats({
+    playerId: uniqueId,
+    nickname: profile.nickname,
+    avatar: profile.avatar,
+    title: 'Arena Rookie',
+    titleColor: '#64748b',
+    rating: profile.rating,
+    xp: profile.xp,
+    totalCorrect: profile.totalCorrect,
+    totalAnswered: profile.totalCorrect + profile.totalWrong,
+    wins: profile.wins,
+    matchesPlayed: profile.matchesPlayed,
+    bestCombo: profile.bestCombo,
+    dayStreak: profile.currentDayStreak
+  });
+
+  saveStore(cache);
+  return { ok: true, token, user: publicUser(cache.users[uniqueId]) };
+}
+
+export function loginUser({ uniqueId, password }) {
+  const cleanId = String(uniqueId || '').trim().toUpperCase();
+  const cleanPass = String(password || '');
+  const user = cache.users[cleanId];
+  if (!user) {
+    return { ok: false, error: 'Unique ID not found. Check your ID (e.g., RR-XXXXXX) or create a new account.' };
+  }
+  if (!verifyPassword(cleanPass, user.salt, user.passwordHash)) {
+    return { ok: false, error: 'Incorrect password. Remember: there is no forgot-password reset.' };
+  }
+  user.token = makeToken();
+  saveStore(cache);
+  return { ok: true, token: user.token, user: publicUser(user) };
+}
+
+export function syncUserProfile({ uniqueId, token, profile, titleName, titleColor }) {
+  const cleanId = String(uniqueId || '').trim().toUpperCase();
+  const user = cache.users[cleanId];
+  if (!user || !token || user.token !== token) {
+    return { ok: false, error: 'Invalid or expired session.' };
+  }
+  if (profile && typeof profile === 'object') {
+    user.profile = {
+      ...user.profile,
+      ...profile,
+      playerId: cleanId
+    };
+    upsertPlayerStats({
+      playerId: cleanId,
+      nickname: user.profile.nickname,
+      avatar: user.profile.avatar,
+      title: titleName || 'Arena Rookie',
+      titleColor: titleColor || '#64748b',
+      rating: user.profile.rating,
+      xp: user.profile.xp,
+      totalCorrect: user.profile.totalCorrect,
+      totalAnswered: (user.profile.totalCorrect || 0) + (user.profile.totalWrong || 0),
+      wins: user.profile.wins,
+      matchesPlayed: user.profile.matchesPlayed,
+      bestCombo: user.profile.bestCombo,
+      dayStreak: user.profile.currentDayStreak
+    });
+    saveStore(cache);
+  }
+  return { ok: true, user: publicUser(user) };
+}
+
+// ---------------- FEEDBACK ----------------
+export function saveFeedback({ category, message, senderName, senderEmail, playerId }) {
+  const cleanMsg = String(message || '').trim().slice(0, 2000);
+  if (cleanMsg.length < 5) {
+    return { ok: false, error: 'Please write at least 5 characters of feedback.' };
+  }
+  const entry = {
+    id: `fb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    category: String(category || 'New Feature').slice(0, 40),
+    message: cleanMsg,
+    senderName: String(senderName || 'Anonymous').trim().slice(0, 40),
+    senderEmail: String(senderEmail || '').trim().slice(0, 120),
+    playerId: String(playerId || '').slice(0, 40),
+    createdAt: Date.now()
+  };
+  cache.feedback.unshift(entry);
+  cache.feedback = cache.feedback.slice(0, 200);
+  saveStore(cache);
+  return { ok: true, entry };
+}
+
+// ---------------- LEADERBOARD ----------------
 export function getLeaderboard(sortBy = 'rating') {
   const players = [...cache.players];
   const sorters = {
@@ -114,7 +301,7 @@ export function upsertPlayerStats(payload) {
     nickname: cleanNick,
     avatar: String(payload.avatar || '🔥').slice(0, 8),
     title: String(payload.title || 'Arena Rookie').slice(0, 28),
-    titleColor: String(payload.titleColor || '#94a3b8').slice(0, 16),
+    titleColor: String(payload.titleColor || '#64748b').slice(0, 16),
     isBot: Boolean(payload.isBot),
     rating: Math.max(100, Math.round(Number(payload.rating) || 1000)),
     xp: Math.max(0, Math.round(Number(payload.xp) || 0)),
