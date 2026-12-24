@@ -424,38 +424,79 @@ button:disabled {
 }
 
 .btn-primary {
-  background: var(--primary);
-  color: #fff;
-  box-shadow: 0 2px 8px var(--primary-glow);
+  background: #111827;
+  color: #ffffff;
+  border: 1px solid #111827;
+  box-shadow: 0 2px 8px rgba(17, 24, 39, 0.16);
+}
+
+[data-theme="dark"] .btn-primary {
+  background: #f3f4f6;
+  color: #111318;
+  border-color: #f3f4f6;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
 }
 
 .btn-primary:hover:not(:disabled) {
   transform: translateY(-1px);
-  filter: brightness(1.06);
+  background: #1f2937;
+  border-color: #1f2937;
+}
+
+[data-theme="dark"] .btn-primary:hover:not(:disabled) {
+  background: #ffffff;
+  border-color: #ffffff;
 }
 
 .btn-cyan {
-  background: var(--cyan);
-  color: #fff;
+  background: #c2410c;
+  color: #ffffff;
+  border: 1px solid #c2410c;
+  box-shadow: 0 2px 8px rgba(194, 65, 12, 0.18);
+}
+
+[data-theme="dark"] .btn-cyan {
+  background: #ea580c;
+  border-color: #ea580c;
 }
 
 .btn-cyan:hover:not(:disabled) {
   transform: translateY(-1px);
-  filter: brightness(1.06);
+  background: #9a3412;
+  border-color: #9a3412;
+}
+
+[data-theme="dark"] .btn-cyan:hover:not(:disabled) {
+  background: #f97316;
+  border-color: #f97316;
 }
 
 .btn-emerald {
-  background: var(--emerald);
-  color: #fff;
+  background: #111827;
+  color: #ffffff;
+  border: 1px solid #111827;
+  box-shadow: 0 2px 8px rgba(17, 24, 39, 0.14);
+}
+
+[data-theme="dark"] .btn-emerald {
+  background: #272e3a;
+  color: #f3f4f6;
+  border-color: #3a4252;
 }
 
 .btn-emerald:hover:not(:disabled) {
   transform: translateY(-1px);
-  filter: brightness(1.06);
+  background: #1f2937;
+  border-color: #1f2937;
+}
+
+[data-theme="dark"] .btn-emerald:hover:not(:disabled) {
+  background: #333b4a;
+  border-color: #4b5563;
 }
 
 .btn-secondary {
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border-strong);
 }
@@ -601,10 +642,17 @@ button:disabled {
 }
 
 .hero-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  align-items: center;
+  max-width: 440px;
+}
+
+@media (max-width: 480px) {
+  .hero-actions {
+    grid-template-columns: 1fr;
+    max-width: none;
+  }
 }
 
 .hero-meta-strip {
