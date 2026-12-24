@@ -1000,7 +1000,7 @@ function renderHome() {
     <div class="fade-in">
       <div class="hero-grid">
         <section class="hero-card">
-          <div class="hero-eyebrow">📚 ${state.meta?.totalQuestions || 180} Verified Questions • 6 Competitive Topics</div>
+          <div class="hero-eyebrow">📚 ${(state.meta?.totalQuestions || 10466).toLocaleString()} Verified Questions • 6 Competitive Topics</div>
           <h1 class="hero-title">Welcome back, ${escapeHtml(p.nickname)}!</h1>
           ${state.auth ? `
             <div style="margin-bottom:10px"><span class="uid-pill">ID: ${escapeHtml(state.auth.uniqueId)}</span></div>
@@ -1310,7 +1310,7 @@ function renderSetup() {
           </div>
 
           <div class="setting-group">
-            <div class="setting-label"><span>Question Count</span><span>${state.meta?.totalQuestions || 180} total in bank</span></div>
+            <div class="setting-label"><span>Question Count</span><span>${(state.meta?.totalQuestions || 10466).toLocaleString()} total in bank</span></div>
             <div class="chip-row">
               ${[5, 10, 15, 20, 30].map(c => `
                 <button class="chip ${s.questionCount === c ? 'active' : ''}" data-qcount="${c}">${c} Qs</button>
@@ -2805,9 +2805,9 @@ function openFeedbackModal() {
 
 function renderFooter() {
   if (!footerEl) return;
-  const total = state.meta?.totalQuestions || 180;
+  const total = state.meta?.totalQuestions || 10466;
   footerEl.innerHTML = `
-    <div><strong>RankRush</strong> • ${total} verified competitive exam questions across 6 topics</div>
+    <div><strong>RankRush</strong> • ${total.toLocaleString()} verified competitive exam questions across 6 topics</div>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
       <button class="btn btn-ghost btn-sm" id="footer-feedback">💡 Suggest Features / Feedback</button>
       <a href="mailto:${FEEDBACK_EMAIL}" style="color:var(--primary);font-weight:600;text-decoration:none">${FEEDBACK_EMAIL}</a>

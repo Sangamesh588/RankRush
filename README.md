@@ -6,7 +6,7 @@ Play real-time multiplayer quizzes with friends, race competitive AI robots, or 
 - **Multiplayer Rooms**: Create or join 6-character room codes (`?room=CODE`), live roster, ready toggles, synchronized timer rounds, rank deltas, taunt emotes, and rematch support.
 - **Vs Robot (AI Rivals)**: Battle ByteNova (Easy), VortexAI (Medium), and KronosX (Hard/Grandmaster) with realistic answer timing and banter.
 - **Solo Exam Test Mode**: Timed or untimed tests with question navigator palette, flag-for-review, optional negative marking (`-25 pts`), and detailed explanations.
-- **180 Verified Questions**: Balanced across 6 topics and tagged by competitive exams (`UPSC`, `SSC`, `GATE`, `JEE`, `GRE`, `Banking`, `Placement`).
+- **10,466 Verified Questions**: Balanced across 6 topics and tagged by competitive exams (`UPSC`, `SSC`, `GATE`, `JEE`, `GRE`, `Banking`, `Placement`). Combines 244 curated core questions with open-licensed datasets documented in [`server/data/questions/SOURCES.md`](server/data/questions/SOURCES.md).
 - **Streaks, Progress & Titles**: Day streak counter, daily goal progress, 28-day activity heatmap, per-topic mastery bars, XP/Leveling, Rating, persistent leaderboard, and 14 unlockable competitive nicknames/titles.
 
 ## Local Development

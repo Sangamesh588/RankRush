@@ -1,6 +1,7 @@
 import { ALL_QUESTIONS, TOPICS, getTopicCounts, getExamCounts } from './data/questionBank.js';
 
 const ids = new Set();
+const seenQ = new Set();
 let errors = 0;
 
 for (const q of ALL_QUESTIONS) {
@@ -9,12 +10,21 @@ for (const q of ALL_QUESTIONS) {
     errors++;
   }
   ids.add(q.id);
+  const normQ = String(q.question || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!normQ || seenQ.has(normQ)) {
+    console.error('Duplicate/empty question:', q.id, q.question);
+    errors++;
+  }
+  seenQ.add(normQ);
   if (!TOPICS.some(t => t.id === q.topic)) {
     console.error('Invalid topic:', q.id, q.topic);
     errors++;
   }
   if (!Array.isArray(q.options) || q.options.length !== 4) {
     console.error('Expected 4 options:', q.id);
+    errors++;
+  } else if (new Set(q.options.map(o => String(o || '').trim().toLowerCase())).size !== 4) {
+    console.error('Duplicate/empty options:', q.id);
     errors++;
   }
   if (typeof q.answer !== 'number' || q.answer < 0 || q.answer > 3) {

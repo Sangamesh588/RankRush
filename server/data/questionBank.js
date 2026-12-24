@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { historyQuestions } from './questions/history.js';
 import { geographyQuestions } from './questions/geography.js';
 import { mathematicsQuestions } from './questions/mathematics.js';
@@ -6,13 +7,18 @@ import { aptitudeQuestions } from './questions/aptitude.js';
 import { competitiveQuestions } from './questions/competitive.js';
 import { TOPICS, EXAM_TAGS, BOTS, TITLES, AVATARS, TAUNT_EMOTES } from './meta.js';
 
+const expandedQuestions = JSON.parse(
+  fs.readFileSync(new URL('./questions/expanded.json', import.meta.url), 'utf8')
+);
+
 export const ALL_QUESTIONS = [
   ...historyQuestions,
   ...geographyQuestions,
   ...mathematicsQuestions,
   ...codingQuestions,
   ...aptitudeQuestions,
-  ...competitiveQuestions
+  ...competitiveQuestions,
+  ...expandedQuestions
 ];
 
 export { TOPICS, EXAM_TAGS, BOTS, TITLES, AVATARS, TAUNT_EMOTES };

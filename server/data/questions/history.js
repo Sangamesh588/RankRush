@@ -353,5 +353,186 @@ export const historyQuestions = [
     options: ['Kalidasa', 'Kautilya (Chanakya)', 'Banabhatta', 'Vishakhadatta'],
     answer: 1,
     explanation: 'Kautilya (Chanakya), advisor to Chandragupta Maurya, wrote the Arthashastra covering governance, diplomacy, military strategy, and economy.'
+  },
+  {
+    id: 'hist-31',
+    topic: 'history',
+    subtopic: 'Ancient India',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Who was the author of Indica?',
+    options: ['Al-Biruni', 'Xuanzang', 'Megasthenes', 'Fa-Hien'],
+    answer: 2,
+    explanation: 'Megasthenes, the Greek ambassador sent by Seleucus I Nicator to Chandragupta Maurya’s court, wrote Indica describing Mauryan administration and society.'
+  },
+  {
+    id: 'hist-32',
+    topic: 'history',
+    subtopic: 'Medieval India',
+    examTag: 'UPSC',
+    difficulty: 'easy',
+    question: 'Which dynasty built the Brihadeeswara Temple at Thanjavur?',
+    options: ['Rashtrakuta dynasty', 'Chola dynasty', 'Pallava dynasty', 'Chera dynasty'],
+    answer: 1,
+    explanation: 'Rajaraja Chola I of the Chola dynasty completed the Brihadeeswara Temple (a UNESCO World Heritage Site) at Thanjavur around 1010 CE.'
+  },
+  {
+    id: 'hist-33',
+    topic: 'history',
+    subtopic: 'Modern India',
+    examTag: 'UPSC',
+    difficulty: 'medium',
+    question: 'Who introduced the Permanent Settlement in Bengal?',
+    options: ['Lord Wellesley', 'Lord Cornwallis', 'Lord Dalhousie', 'Warren Hastings'],
+    answer: 1,
+    explanation: 'Lord Cornwallis introduced the Permanent Settlement (Zamindari system) in 1793, fixing land revenue permanently with zamindars in Bengal, Bihar, and Odisha.'
+  },
+  {
+    id: 'hist-34',
+    topic: 'history',
+    subtopic: 'Indian Freedom Struggle',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'The Indian National Congress was founded in which year?',
+    options: ['1892', '1919', '1885', '1905'],
+    answer: 2,
+    explanation: 'The Indian National Congress was founded on December 28, 1885, in Bombay (now Mumbai) with A.O. Hume playing a key organizational role.'
+  },
+  {
+    id: 'hist-35',
+    topic: 'history',
+    subtopic: 'Indian Freedom Struggle',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Who was the first President of the Indian National Congress?',
+    options: ['Dadabhai Naoroji', 'A.O. Hume', 'Womesh Chandra Bonnerjee', 'Surendranath Banerjee'],
+    answer: 2,
+    explanation: 'Womesh Chandra Bonnerjee presided over the first session of the Indian National Congress held in Bombay in December 1885.'
+  },
+  {
+    id: 'hist-36',
+    topic: 'history',
+    subtopic: 'Indian Freedom Struggle',
+    examTag: 'UPSC',
+    difficulty: 'easy',
+    question: 'The Swadeshi Movement began in response to which event?',
+    options: ['Jallianwala Bagh massacre', 'Simon Commission', 'Rowlatt Act', 'Partition of Bengal (1905)'],
+    answer: 3,
+    explanation: 'The Swadeshi and Boycott Movement emerged in 1905 to protest Lord Curzon’s Partition of Bengal, promoting Indian-made goods and self-reliance.'
+  },
+  {
+    id: 'hist-37',
+    topic: 'history',
+    subtopic: 'Indian Freedom Struggle',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Who gave the slogan "Do or Die"?',
+    options: ['Bal Gangadhar Tilak', 'Bhagat Singh', 'Mahatma Gandhi', 'Lala Lajpat Rai'],
+    answer: 2,
+    explanation: 'Mahatma Gandhi delivered the "Do or Die" call at Gowalia Tank Maidan in Bombay on August 8, 1942, during the launch of the Quit India Movement.'
+  },
+  {
+    id: 'hist-38',
+    topic: 'history',
+    subtopic: 'Modern India',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Who founded the Arya Samaj?',
+    options: ['Swami Dayanand Saraswati', 'Ishwar Chandra Vidyasagar', 'Raja Ram Mohan Roy', 'Swami Vivekananda'],
+    answer: 0,
+    explanation: 'Swami Dayanand Saraswati founded the Arya Samaj in Bombay in 1875 with the motto "Back to the Vedas" to promote social and religious reform.'
+  },
+  {
+    id: 'hist-39',
+    topic: 'history',
+    subtopic: 'Indian Freedom Struggle',
+    examTag: 'UPSC',
+    difficulty: 'medium',
+    question: 'Which movement began with the Champaran Satyagraha?',
+    options: [
+      'Home Rule Movement',
+      'Gandhian mass political mobilisation in India',
+      'Khilafat Movement',
+      'Revolutionary movement'
+    ],
+    answer: 1,
+    explanation: 'The 1917 Champaran Satyagraha against forced indigo cultivation (tinkathia system) was Mahatma Gandhi’s first major Satyagraha in India, launching his era of mass mobilisation.'
+  },
+  {
+    id: 'hist-40',
+    topic: 'history',
+    subtopic: 'Modern India',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Who was known as the "Iron Man of India"?',
+    options: ['Subhas Chandra Bose', 'Sardar Vallabhbhai Patel', 'B. R. Ambedkar', 'Lal Bahadur Shastri'],
+    answer: 1,
+    explanation: 'Sardar Vallabhbhai Patel earned the title "Iron Man of India" for his decisive leadership in integrating over 560 princely states into the Indian Union.'
+  },
+  {
+    id: 'hist-41',
+    topic: 'history',
+    subtopic: 'Modern India',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Who was the last Governor-General of independent India?',
+    options: ['Rajendra Prasad', 'Warren Hastings', 'Lord Mountbatten', 'C. Rajagopalachari'],
+    answer: 3,
+    explanation: 'C. Rajagopalachari served as the first Indian and last Governor-General of independent India (1948–1950) before India became a republic.'
+  },
+  {
+    id: 'hist-42',
+    topic: 'history',
+    subtopic: 'Ancient India',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Which ancient university was located in present-day Bihar?',
+    options: ['Nalanda', 'Kanchipuram', 'Taxila', 'Vallabhi'],
+    answer: 0,
+    explanation: 'Nalanda Mahavihara, one of the world’s earliest residential universities, flourished in present-day Bihar from the 5th to 12th century CE.'
+  },
+  {
+    id: 'hist-43',
+    topic: 'history',
+    subtopic: 'Ancient India',
+    examTag: 'UPSC',
+    difficulty: 'medium',
+    question: 'Who composed the Allahabad Pillar inscription praising Samudragupta?',
+    options: ['Harisena', 'Ravikirti', 'Kalidasa', 'Banabhatta'],
+    answer: 0,
+    explanation: 'Harisena, the court poet and minister of Samudragupta, composed the Prayaga Prashasti (Allahabad Pillar inscription) detailing the emperor’s conquests.'
+  },
+  {
+    id: 'hist-44',
+    topic: 'history',
+    subtopic: 'Ancient India',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'The Sanchi Stupa is primarily associated with which religion?',
+    options: ['Hinduism', 'Zoroastrianism', 'Buddhism', 'Jainism'],
+    answer: 2,
+    explanation: 'Originally commissioned by Emperor Ashoka in the 3rd century BCE in Madhya Pradesh, the Sanchi Stupa is a major Buddhist monument housing relics of the Buddha.'
+  },
+  {
+    id: 'hist-45',
+    topic: 'history',
+    subtopic: 'Medieval India',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Who was the founder of the Slave dynasty in India?',
+    options: ['Alauddin Khalji', 'Iltutmish', 'Balban', 'Qutb-ud-din Aibak'],
+    answer: 3,
+    explanation: 'Qutb-ud-din Aibak founded the Slave (Mamluk) dynasty in 1206 CE, establishing the Delhi Sultanate and initiating construction of the Qutb Minar.'
+  },
+  {
+    id: 'hist-46',
+    topic: 'history',
+    subtopic: 'Medieval India',
+    examTag: 'UPSC',
+    difficulty: 'medium',
+    question: 'Which Delhi Sultan introduced market-control measures?',
+    options: ['Firoz Shah Tughlaq', 'Ibrahim Lodi', 'Alauddin Khalji', 'Iltutmish'],
+    answer: 2,
+    explanation: 'Alauddin Khalji instituted strict price controls and separate state-supervised markets in Delhi to sustain a large standing army at fixed wages.'
   }
 ];

@@ -348,5 +348,170 @@ export const geographyQuestions = [
     options: ['30 minutes', '45 minutes', '1 hour', '2 hours'],
     answer: 2,
     explanation: 'Earth rotates 360° in 24 hours, which equals 15° per hour (or 1° every 4 minutes).'
+  },
+  {
+    id: 'geo-31',
+    topic: 'geography',
+    subtopic: 'World Geography',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Which is the largest continent by area?',
+    options: ['North America', 'Asia', 'Africa', 'Europe'],
+    answer: 1,
+    explanation: 'Asia is the largest continent, covering roughly 44.6 million sq km—about 30% of Earth’s total land area.'
+  },
+  {
+    id: 'geo-32',
+    topic: 'geography',
+    subtopic: 'Indian Geography',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Which is the longest river in India by length within the country?',
+    options: ['Ganga', 'Narmada', 'Krishna', 'Godavari'],
+    answer: 0,
+    explanation: 'The Ganga is the longest river flowing within India (~2,525 km total length), draining a vast basin across northern India.'
+  },
+  {
+    id: 'geo-33',
+    topic: 'geography',
+    subtopic: 'Indian Geography',
+    examTag: 'UPSC',
+    difficulty: 'medium',
+    question: 'Which is the highest mountain peak located entirely in India?',
+    options: ['Kamet', 'Nanda Devi', 'Anamudi', 'Kangchenjunga'],
+    answer: 1,
+    explanation: 'Nanda Devi (7,816 m) in Uttarakhand is the highest peak entirely within Indian territory; Kangchenjunga (8,586 m) is higher overall but lies on the India–Nepal border.'
+  },
+  {
+    id: 'geo-34',
+    topic: 'geography',
+    subtopic: 'Indian Geography',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'The Tropic of Cancer passes through how many Indian states?',
+    options: ['Six', 'Eight', 'Seven', 'Nine'],
+    answer: 1,
+    explanation: 'The Tropic of Cancer passes through 8 Indian states: Gujarat, Rajasthan, Madhya Pradesh, Chhattisgarh, Jharkhand, West Bengal, Tripura, and Mizoram.'
+  },
+  {
+    id: 'geo-35',
+    topic: 'geography',
+    subtopic: 'Indian Geography',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Which is the largest Indian state by area?',
+    options: ['Maharashtra', 'Rajasthan', 'Madhya Pradesh', 'Uttar Pradesh'],
+    answer: 1,
+    explanation: 'Rajasthan is India’s largest state by area (~342,239 sq km), followed by Madhya Pradesh and Maharashtra.'
+  },
+  {
+    id: 'geo-36',
+    topic: 'geography',
+    subtopic: 'Indian Geography',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Which is the smallest Indian state by area?',
+    options: ['Goa', 'Manipur', 'Tripura', 'Sikkim'],
+    answer: 0,
+    explanation: 'Goa is India’s smallest state by area (~3,702 sq km), situated along the western Konkan coast.'
+  },
+  {
+    id: 'geo-37',
+    topic: 'geography',
+    subtopic: 'Indian Geography',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'The Western Ghats are also known as what?',
+    options: ['Vindhya', 'Aravalli', 'Shivalik', 'Sahyadri'],
+    answer: 3,
+    explanation: 'The Western Ghats are locally called the Sahyadri range in Maharashtra and Karnataka, running parallel to India’s western coast.'
+  },
+  {
+    id: 'geo-38',
+    topic: 'geography',
+    subtopic: 'Indian Geography',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Which is the largest freshwater lake in India?',
+    options: ['Loktak Lake', 'Wular Lake', 'Dal Lake', 'Sambhar Lake'],
+    answer: 1,
+    explanation: 'Wular Lake in Jammu & Kashmir, fed by the Jhelum River, is one of the largest freshwater lakes in Asia and the largest in India.'
+  },
+  {
+    id: 'geo-39',
+    topic: 'geography',
+    subtopic: 'Indian Geography',
+    examTag: 'SSC',
+    difficulty: 'medium',
+    question: 'Which river forms the famous Jog Falls?',
+    options: ['Tungabhadra', 'Netravati', 'Sharavathi', 'Kaveri'],
+    answer: 2,
+    explanation: 'Jog Falls (Gerosoppa Falls) in Shivamogga district, Karnataka, is formed by the Sharavathi River plunging ~253 meters.'
+  },
+  {
+    id: 'geo-40',
+    topic: 'geography',
+    subtopic: 'Indian Geography',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Which Indian island group lies in the Arabian Sea?',
+    options: ['Lakshadweep', 'Andaman and Nicobar', 'Diu group', 'Sunderbans'],
+    answer: 0,
+    explanation: 'Lakshadweep is a coral archipelago of 36 islands situated in the Arabian Sea off the southwestern coast of Kerala.'
+  },
+  {
+    id: 'geo-41',
+    topic: 'geography',
+    subtopic: 'Atmosphere',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Which layer of the atmosphere contains most weather phenomena?',
+    options: ['Troposphere', 'Stratosphere', 'Mesosphere', 'Thermosphere'],
+    answer: 0,
+    explanation: 'The troposphere is the lowest atmospheric layer, holding nearly all water vapor and cloud cover where rain, storms, and winds occur.'
+  },
+  {
+    id: 'geo-42',
+    topic: 'geography',
+    subtopic: 'Earth Science',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'What is the latitude of the Equator?',
+    options: ['23.5° N', '0 degrees', '66.5° N', '23.5° S'],
+    answer: 1,
+    explanation: 'The Equator is the great circle at 0° latitude, dividing Earth evenly into the Northern and Southern Hemispheres.'
+  },
+  {
+    id: 'geo-43',
+    topic: 'geography',
+    subtopic: 'Oceanography',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Which ocean is the deepest?',
+    options: ['Arctic Ocean', 'Indian Ocean', 'Pacific Ocean', 'Atlantic Ocean'],
+    answer: 2,
+    explanation: 'The Pacific Ocean is both the largest and deepest ocean on Earth, with an average depth near 4,000 m and Challenger Deep reaching ~10,984 m.'
+  },
+  {
+    id: 'geo-44',
+    topic: 'geography',
+    subtopic: 'Climatology',
+    examTag: 'UPSC',
+    difficulty: 'medium',
+    question: 'Which type of rainfall is common on the windward side of the Western Ghats?',
+    options: ['Convectional rainfall', 'Frontal rainfall', 'Cyclonic rainfall', 'Orographic rainfall'],
+    answer: 3,
+    explanation: 'Moisture-laden southwest monsoon winds are forced upward by the Western Ghats, cooling and condensing to produce heavy orographic (relief) rainfall.'
+  },
+  {
+    id: 'geo-45',
+    topic: 'geography',
+    subtopic: 'Indian Geography',
+    examTag: 'SSC',
+    difficulty: 'easy',
+    question: 'Which Indian state is the leading producer of coffee?',
+    options: ['Tamil Nadu', 'Kerala', 'Andhra Pradesh', 'Karnataka'],
+    answer: 3,
+    explanation: 'Karnataka produces the majority of India’s coffee (roughly 70%), centered in Kodagu (Coorg), Chikkamagaluru, and Hassan districts.'
   }
 ];
