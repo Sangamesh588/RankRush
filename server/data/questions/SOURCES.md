@@ -1,33 +1,29 @@
 # Question Bank Sources & Licenses
 
-RankRush combines **244** curated core questions with **10,222** verified, deduplicated questions imported via `scripts/import-questions.mjs` (**10,466** total).
+RankRush combines **244** curated core questions with **104,756** verified, deduplicated questions imported via `scripts/build-100k-bank.py` (**105,000** total unique MCQs).
 
 | Source | License | Questions |
 | --- | --- | ---: |
 | Curated RankRush Core (`history.js`, `geography.js`, `mathematics.js`, `coding.js`, `aptitude.js`, `competitive.js`) | Repository license | 244 |
-| [cais/mmlu](https://huggingface.co/datasets/cais/mmlu) | **MIT** | 6,822 |
-| [uberspot/OpenTriviaQA](https://github.com/uberspot/OpenTriviaQA) | **CC BY-SA 4.0** | 3,400 |
+| [cais/mmlu](https://huggingface.co/datasets/cais/mmlu) | **MIT** | 10,150 |
+| [uberspot/OpenTriviaQA](https://github.com/uberspot/OpenTriviaQA) | **CC BY-SA 4.0** | 20,173 |
+| [allenai/sciq](https://huggingface.co/datasets/allenai/sciq) | **CC BY-NC 3.0** | 13,481 |
+| [allenai/ai2_arc](https://huggingface.co/datasets/allenai/ai2_arc) | **CC BY-SA 4.0** | 7,480 |
+| [allenai/openbookqa](https://huggingface.co/datasets/allenai/openbookqa) | **Apache 2.0** | 5,585 |
+| [tau/commonsense_qa](https://huggingface.co/datasets/tau/commonsense_qa) | **MIT** | 10,874 |
+| [openlifescienceai/medmcqa](https://huggingface.co/datasets/openlifescienceai/medmcqa) (NEET-PG / AIIMS) | **MIT** | 37,013 |
 
-## Topic Distribution (Total: 10,466)
-- **history**: 2,245
-- **geography**: 1,741
-- **mathematics**: 995
-- **coding**: 595
-- **aptitude**: 1,630
-- **competitive**: 3,260
+> **Note:** `allenai/sciq` is licensed under **CC BY-NC 3.0** (non-commercial educational use). All other datasets are MIT, Apache 2.0, or CC BY-SA 4.0.
 
-## Exam Tag Distribution
-- **UPSC**: 3,158
-- **SSC**: 3,683
-- **GRE**: 1,848
-- **JEE**: 674
-- **GATE**: 514
-- **Banking**: 355
-- **Placement**: 234
+## Topic Distribution (Total: 105,000)
+- **history**: 5,893
+- **geography**: 4,926
+- **mathematics**: 1,201
+- **coding**: 638
+- **aptitude**: 18,683
+- **competitive**: 73,659
 
-## Quality & Deduplication Rules
-- Preserves all 244 curated questions untouched.
-- Exact normalized-text deduplication across all curated and imported questions (enforced by `npm run verify:bank`).
-- Strictly 4 unique, non-empty options per question (no `All of the above` / `None of the above` ambiguity).
-- Filters out passage-dependent items, image/diagram references, raw LaTeX formulas, HTML entities, replacement characters, control characters, and overly long text (>300 chars question / >160 chars option).
-- Expanded file size: 4.69 MB (`server/data/questions/expanded.json`).
+## Storage Format
+- Stored compactly as gzipped JSON tuple arrays in `server/data/questions/bank.json.gz`.
+- Compressed size: **9.25 MB** (raw JSON: 26.36 MB).
+- Verified by `npm run verify:bank` (0 duplicate questions, 4 unique non-empty options, valid answer index `0..3`, zero encoding glitches).

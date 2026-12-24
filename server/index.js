@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server } from 'socket.io';
 import {
-  ALL_QUESTIONS,
+  getTotalQuestions,
   TOPICS,
   EXAM_TAGS,
   BOTS,
@@ -42,7 +42,7 @@ const io = new Server(server, {
 // ---------------- REST API ----------------
 app.get('/api/meta', (_req, res) => {
   res.json({
-    totalQuestions: ALL_QUESTIONS.length,
+    totalQuestions: getTotalQuestions(),
     topics: TOPICS,
     topicCounts: getTopicCounts(),
     examTags: EXAM_TAGS,

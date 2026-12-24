@@ -1,5 +1,5 @@
-const STORAGE_KEY = 'rankrush_profile_v1';
-const AUTH_KEY = 'rankrush_auth_v1';
+const STORAGE_KEY = 'rankrush_profile_v2';
+const AUTH_KEY = 'rankrush_auth_v2';
 
 export function loadAuth() {
   try {

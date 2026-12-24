@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import { historyQuestions } from './questions/history.js';
 import { geographyQuestions } from './questions/geography.js';
 import { mathematicsQuestions } from './questions/mathematics.js';
@@ -7,19 +8,87 @@ import { aptitudeQuestions } from './questions/aptitude.js';
 import { competitiveQuestions } from './questions/competitive.js';
 import { TOPICS, EXAM_TAGS, BOTS, TITLES, AVATARS, TAUNT_EMOTES } from './meta.js';
 
-const expandedQuestions = JSON.parse(
-  fs.readFileSync(new URL('./questions/expanded.json', import.meta.url), 'utf8')
-);
-
-export const ALL_QUESTIONS = [
+const CORE_QUESTIONS = [
   ...historyQuestions,
   ...geographyQuestions,
   ...mathematicsQuestions,
   ...codingQuestions,
   ...aptitudeQuestions,
-  ...competitiveQuestions,
-  ...expandedQuestions
+  ...competitiveQuestions
 ];
+
+// Load compact gzipped 100k+ bank once per process (9.25 MB on disk)
+const bankRaw = zlib.gunzipSync(
+  fs.readFileSync(new URL('./questions/bank.json.gz', import.meta.url))
+);
+const bank = JSON.parse(bankRaw.toString('utf8'));
+const BANK_ROWS = bank.rows;
+const BANK_TOPICS = bank.topics;
+const BANK_SUBTOPICS = bank.subtopics;
+const BANK_EXAMS = bank.examTags;
+const BANK_DIFFS = bank.difficulties;
+const BANK_SOURCES = bank.sources;
+
+export const TOTAL_QUESTIONS = CORE_QUESTIONS.length + BANK_ROWS.length;
+
+// Precompute counts and per-topic index buckets for sub-millisecond selection
+const TOPIC_COUNTS = {};
+const EXAM_COUNTS = { All: TOTAL_QUESTIONS };
+const CORE_BY_TOPIC = {};
+const BANK_BY_TOPIC = {};
+
+for (const t of TOPICS) {
+  TOPIC_COUNTS[t.id] = 0;
+  CORE_BY_TOPIC[t.id] = [];
+  BANK_BY_TOPIC[t.id] = [];
+}
+
+for (const q of CORE_QUESTIONS) {
+  TOPIC_COUNTS[q.topic] = (TOPIC_COUNTS[q.topic] || 0) + 1;
+  EXAM_COUNTS[q.examTag] = (EXAM_COUNTS[q.examTag] || 0) + 1;
+  if (CORE_BY_TOPIC[q.topic]) CORE_BY_TOPIC[q.topic].push(q);
+}
+
+for (let i = 0; i < BANK_ROWS.length; i++) {
+  const r = BANK_ROWS[i];
+  const topic = BANK_TOPICS[r[0]];
+  const examTag = BANK_EXAMS[r[2]];
+  TOPIC_COUNTS[topic] = (TOPIC_COUNTS[topic] || 0) + 1;
+  EXAM_COUNTS[examTag] = (EXAM_COUNTS[examTag] || 0) + 1;
+  if (BANK_BY_TOPIC[topic]) BANK_BY_TOPIC[topic].push(i);
+}
+
+function hydrateBankRow(i) {
+  const r = BANK_ROWS[i];
+  const topic = BANK_TOPICS[r[0]];
+  const subtopic = BANK_SUBTOPICS[r[1]];
+  const examTag = BANK_EXAMS[r[2]];
+  const difficulty = BANK_DIFFS[r[3]];
+  const src = BANK_SOURCES[r[4]];
+  const options = [r[6], r[7], r[8], r[9]];
+  const answer = r[10];
+  const customExpl = r[11];
+  const explanation = customExpl
+    ? `${customExpl} (Source: ${src.label})`
+    : `Correct answer: ${options[answer]}. (Source: ${src.label} — ${subtopic})`;
+
+  return {
+    id: `${src.key}-${i + 1}`,
+    topic,
+    subtopic,
+    examTag,
+    difficulty,
+    question: r[5],
+    options,
+    answer,
+    explanation
+  };
+}
+
+export function* iterateAllQuestions() {
+  for (const q of CORE_QUESTIONS) yield q;
+  for (let i = 0; i < BANK_ROWS.length; i++) yield hydrateBankRow(i);
+}
 
 export { TOPICS, EXAM_TAGS, BOTS, TITLES, AVATARS, TAUNT_EMOTES };
 
@@ -32,26 +101,86 @@ export function shuffle(arr) {
   return copy;
 }
 
+export function getTotalQuestions() {
+  return TOTAL_QUESTIONS;
+}
+
 export function getTopicCounts() {
-  const counts = {};
-  for (const t of TOPICS) counts[t.id] = 0;
-  for (const q of ALL_QUESTIONS) {
-    counts[q.topic] = (counts[q.topic] || 0) + 1;
-  }
-  return counts;
+  return { ...TOPIC_COUNTS };
 }
 
 export function getExamCounts() {
-  const counts = { All: ALL_QUESTIONS.length };
-  for (const q of ALL_QUESTIONS) {
-    counts[q.examTag] = (counts[q.examTag] || 0) + 1;
+  return { ...EXAM_COUNTS };
+}
+
+// Fast partial Fisher-Yates sample of k items from an array without copying the whole array
+function sampleRefs(topicIds, { examTag = 'All', difficulty = 'mixed' } = {}, limit = 60) {
+  const wantExam = examTag && examTag !== 'All';
+  const wantDiff = difficulty && difficulty !== 'mixed';
+  const exact = [];
+  const fallback = [];
+
+  // Pull up to 3x limit random probes per topic bucket directly without scanning 105k rows
+  const perTopic = Math.max(limit * 3, 60);
+  const pickRandomIndices = (arr, n) => {
+    const len = arr.length;
+    if (len <= n) return [...arr];
+    const picked = new Set();
+    const out = [];
+    let guard = 0;
+    while (out.length < n && guard < n * 6) {
+      guard++;
+      const idx = Math.floor(Math.random() * len);
+      if (!picked.has(idx)) {
+        picked.add(idx);
+        out.push(arr[idx]);
+      }
+    }
+    return out;
+  };
+
+  for (const tid of topicIds) {
+    const core = CORE_BY_TOPIC[tid] || [];
+    const bankIdx = BANK_BY_TOPIC[tid] || [];
+
+    // Sample core questions first
+    for (const q of core) {
+      const mExam = !wantExam || q.examTag === examTag;
+      const mDiff = !wantDiff || q.difficulty === difficulty;
+      if (mExam && mDiff) exact.push({ kind: 'core', q });
+      else if (mExam || mDiff) fallback.push({ kind: 'core', q });
+    }
+
+    // If strict filter, scan indices of this topic to ensure we don't miss matches in smaller buckets
+    if ((wantExam || wantDiff) && bankIdx.length < 25000) {
+      for (let k = 0; k < bankIdx.length; k++) {
+        const bi = bankIdx[k];
+        const r = BANK_ROWS[bi];
+        const mExam = !wantExam || BANK_EXAMS[r[2]] === examTag;
+        const mDiff = !wantDiff || BANK_DIFFS[r[3]] === difficulty;
+        if (mExam && mDiff) exact.push({ kind: 'bank', i: bi });
+      }
+    } else {
+      // Fast random sampling directly from bucket
+      const probeCount = wantExam || wantDiff ? Math.min(bankIdx.length, perTopic * 8) : Math.min(bankIdx.length, perTopic);
+      const chosen = pickRandomIndices(bankIdx, probeCount);
+      for (const bi of chosen) {
+        const r = BANK_ROWS[bi];
+        const mExam = !wantExam || BANK_EXAMS[r[2]] === examTag;
+        const mDiff = !wantDiff || BANK_DIFFS[r[3]] === difficulty;
+        if (mExam && mDiff) exact.push({ kind: 'bank', i: bi });
+        else fallback.push({ kind: 'bank', i: bi });
+      }
+    }
   }
-  return counts;
+
+  const source = exact.length >= Math.min(limit, 5) ? exact : [...shuffle(exact), ...shuffle(fallback)];
+  return shuffle(source);
 }
 
 /**
  * Selects a balanced set of questions matching multi-topic, difficulty, and exam filters.
- * Falls back gracefully to broader examTag / difficulty only if pool is smaller than count.
+ * Uses compact tuple index sampling so selection runs in ~1ms even across 105,000+ questions.
  */
 export function selectQuestions({
   topics = [],
@@ -60,41 +189,13 @@ export function selectQuestions({
   count = 10
 } = {}) {
   const validTopicIds = new Set(TOPICS.map(t => t.id));
-  const activeTopics = Array.isArray(topics)
+  const activeTopics = Array.isArray(topics) && topics.length
     ? topics.filter(t => validTopicIds.has(t))
-    : [];
+    : TOPICS.map(t => t.id);
 
-  let pool = activeTopics.length
-    ? ALL_QUESTIONS.filter(q => activeTopics.includes(q.topic))
-    : [...ALL_QUESTIONS];
-
-  if (examTag && examTag !== 'All') {
-    const examFiltered = pool.filter(q => q.examTag === examTag);
-    if (examFiltered.length >= Math.min(count, 5)) {
-      pool = examFiltered;
-    } else if (examFiltered.length > 0) {
-      // Prioritize matching examTag questions first, then top up from same topics
-      const rest = pool.filter(q => q.examTag !== examTag);
-      pool = [...shuffle(examFiltered), ...shuffle(rest)];
-      return pool.slice(0, Math.min(count, pool.length));
-    }
-  }
-
-  if (difficulty && difficulty !== 'mixed') {
-    const diffFiltered = pool.filter(q => q.difficulty === difficulty);
-    if (diffFiltered.length >= count) {
-      pool = diffFiltered;
-    } else if (diffFiltered.length > 0) {
-      const rest = pool.filter(q => q.difficulty !== difficulty);
-      pool = [...shuffle(diffFiltered), ...shuffle(rest)];
-      return pool.slice(0, Math.min(count, pool.length));
-    }
-  }
-
-  // Round-robin across selected topics for fair multi-topic representation
   if (activeTopics.length > 1) {
     const buckets = activeTopics
-      .map(id => shuffle(pool.filter(q => q.topic === id)))
+      .map(id => sampleRefs([id], { examTag, difficulty }, Math.ceil(count / activeTopics.length) + 4))
       .filter(b => b.length > 0);
     const chosen = [];
     let round = 0;
@@ -105,8 +206,9 @@ export function selectQuestions({
       }
       round++;
     }
-    return shuffle(chosen);
+    return shuffle(chosen).map(ref => (ref.kind === 'core' ? ref.q : hydrateBankRow(ref.i)));
   }
 
-  return shuffle(pool).slice(0, Math.min(count, pool.length));
+  const refs = sampleRefs(activeTopics, { examTag, difficulty }, count);
+  return refs.slice(0, Math.min(count, refs.length)).map(ref => (ref.kind === 'core' ? ref.q : hydrateBankRow(ref.i)));
 }

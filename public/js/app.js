@@ -184,7 +184,7 @@ async function syncStatsToServer() {
     const p = state.profile;
     const t = getEquippedTitle(p);
     if (state.auth?.uniqueId && state.auth?.token) {
-      await fetch('/api/auth/sync', {
+      const res = await fetch('/api/auth/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -195,6 +195,10 @@ async function syncStatsToServer() {
           titleColor: t.color
         })
       });
+      if (res.status === 401) {
+        state.auth = null;
+        saveAuth(null);
+      }
       return;
     }
     await fetch('/api/leaderboard/submit', {
@@ -1000,14 +1004,14 @@ function renderHome() {
     <div class="fade-in">
       <div class="hero-grid">
         <section class="hero-card">
-          <div class="hero-eyebrow">📚 ${(state.meta?.totalQuestions || 10466).toLocaleString()} Verified Questions • 6 Competitive Topics</div>
+          <div class="hero-eyebrow">📚 ${state.meta?.totalQuestions ? `${state.meta.totalQuestions.toLocaleString()} Verified Questions` : '100,000+ Verified Questions'} • 6 Competitive Topics</div>
           <h1 class="hero-title">Welcome back, ${escapeHtml(p.nickname)}!</h1>
           ${state.auth ? `
-            <div style="margin-bottom:10px"><span class="uid-pill">ID: ${escapeHtml(state.auth.uniqueId)}</span></div>
+            <div style="margin-bottom:10px"><span class="uid-pill">@${escapeHtml(state.auth.uniqueId)}</span></div>
           ` : `
             <div style="margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-              <button class="btn btn-secondary btn-sm" id="home-create-account">🆕 Create Account (Get Unique ID)</button>
-              <button class="btn btn-ghost btn-sm" id="home-sign-in">Sign In with ID</button>
+              <button class="btn btn-secondary btn-sm" id="home-create-account">🆕 Create Account</button>
+              <button class="btn btn-ghost btn-sm" id="home-sign-in">Sign In</button>
             </div>
           `}
           <p class="hero-sub">
@@ -1310,7 +1314,7 @@ function renderSetup() {
           </div>
 
           <div class="setting-group">
-            <div class="setting-label"><span>Question Count</span><span>${(state.meta?.totalQuestions || 10466).toLocaleString()} total in bank</span></div>
+            <div class="setting-label"><span>Question Count</span><span>${state.meta?.totalQuestions ? `${state.meta.totalQuestions.toLocaleString()} total in bank` : '100,000+ in bank'}</span></div>
             <div class="chip-row">
               ${[5, 10, 15, 20, 30].map(c => `
                 <button class="chip ${s.questionCount === c ? 'active' : ''}" data-qcount="${c}">${c} Qs</button>
@@ -2384,14 +2388,14 @@ function openProfileModal() {
         ${state.auth ? `
           <div class="toggle-row" style="margin-bottom:16px">
             <div>
-              <strong>Your Unique Account ID</strong>
-              <small>Use this ID + your password to sign in anytime (no password reset)</small>
+              <strong>Your Unique User ID</strong>
+              <small>Use this User ID + your password to sign in anytime</small>
             </div>
-            <button class="uid-pill" id="prof-copy-uid" title="Click to copy ID">${escapeHtml(state.auth.uniqueId)} ${icon('copy')}</button>
+            <button class="uid-pill" id="prof-copy-uid" title="Click to copy User ID">@${escapeHtml(state.auth.uniqueId)} ${icon('copy')}</button>
           </div>
         ` : `
           <div class="warning-box" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-            <span>Playing as <strong>Guest</strong>. Create an account to get a Unique ID &amp; save progress.</span>
+            <span>Playing as <strong>Guest</strong>. Create an account with your own User ID &amp; password to save progress.</span>
             <button class="btn btn-primary btn-sm" id="prof-open-auth">Create / Sign In</button>
           </div>
         `}
@@ -2481,7 +2485,7 @@ function openProfileModal() {
     openAuthModal('register');
   });
   document.getElementById('prof-logout')?.addEventListener('click', () => {
-    if (!confirm('Sign out? Make sure you remember your Unique ID and password (no forgot-password option).')) return;
+    if (!confirm('Sign out? Remember your User ID and password to sign back in.')) return;
     state.auth = null;
     saveAuth(null);
     state.profile = createDefaultProfile();
@@ -2519,10 +2523,9 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// ---------------- AUTH MODAL (UNIQUE ID + PASSWORD, NO FORGOT PASSWORD) ----------------
+// ---------------- AUTH MODAL (CUSTOM UNIQUE USER ID + PASSWORD) ----------------
 function openAuthModal(initialTab = 'register', canDismiss = true) {
-  let tab = initialTab; // 'register' | 'login' | 'created'
-  let createdCreds = null;
+  let tab = initialTab; // 'register' | 'login'
   let errorMsg = '';
   let pickedAvatar = state.profile.avatar || '🔥';
 
@@ -2531,64 +2534,58 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
       <div class="modal-backdrop" id="auth-backdrop">
         <div class="modal-card" role="dialog" aria-modal="true" aria-label="RankRush Account">
           <div class="section-header" style="margin-bottom:14px">
-            <h2 class="section-title">${tab === 'created' ? 'Save Your Unique ID!' : tab === 'login' ? 'Sign In to RankRush' : 'Create Your Account'}</h2>
+            <h2 class="section-title">${tab === 'login' ? 'Sign In to RankRush' : 'Create Your Account'}</h2>
             ${canDismiss ? `<button class="icon-btn" id="auth-close">✕</button>` : ''}
           </div>
 
-          ${tab === 'created' && createdCreds ? `
-            <p class="muted" style="font-size:0.9rem;margin-top:0">Your account is ready! Use this <strong>Unique ID</strong> and your password whenever you sign in.</p>
-            <div class="credential-card">
-              <div class="muted" style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em">Your Unique Player ID</div>
-              <div class="credential-id">${escapeHtml(createdCreds.uniqueId)}</div>
-              <button class="btn btn-secondary btn-sm" id="auth-copy-id">${icon('copy')} Copy Unique ID</button>
+          <div class="auth-tabs">
+            <button class="auth-tab ${tab === 'register' ? 'active' : ''}" id="tab-register">New User (Create)</button>
+            <button class="auth-tab ${tab === 'login' ? 'active' : ''}" id="tab-login">Existing User (Sign In)</button>
+          </div>
+
+          <div class="warning-box">
+            <strong>💡 Pick a User ID you'll remember!</strong> Use letters, numbers, <code>.</code>, <code>_</code>, or <code>-</code> (3–24 chars) plus a password. There is no Forgot Password reset.
+          </div>
+
+          ${errorMsg ? `<div class="auth-error">${escapeHtml(errorMsg)}</div>` : ''}
+
+          ${tab === 'register' ? `
+            <div class="setting-group">
+              <div class="setting-label"><span>Unique User ID</span><span>3–24 chars, must be unique</span></div>
+              <input class="input" id="reg-uid" maxlength="24" autocomplete="username" placeholder="e.g. sangamesh, rahul_99" />
             </div>
-            <div class="warning-box">
-              <strong>⚠️ Remember your password &amp; ID!</strong><br />
-              There is <strong>no Forgot Password option</strong>. Please write down or save <code>${escapeHtml(createdCreds.uniqueId)}</code> and your password before continuing.
+            <div class="setting-group">
+              <div class="setting-label"><span>Display Nickname (optional)</span><span>Shown on leaderboard</span></div>
+              <input class="input" id="reg-nick" maxlength="20" value="${escapeHtml(state.profile.nickname !== 'Player' ? state.profile.nickname : '')}" placeholder="Defaults to your User ID" />
             </div>
-            <button class="btn btn-primary btn-lg" id="auth-done" style="width:100%">I Saved My ID &amp; Password — Enter Arena</button>
+            <div class="setting-group">
+              <div class="setting-label"><span>Avatar</span></div>
+              <div class="avatar-picker">
+                ${state.meta.avatars.map(av => `<button class="avatar-opt ${av === pickedAvatar ? 'selected' : ''}" data-reg-av="${av}">${av}</button>`).join('')}
+              </div>
+            </div>
+            <div class="setting-group">
+              <div class="setting-label"><span>Password (min 4 chars)</span></div>
+              <input class="input" id="reg-pass" type="password" minlength="4" autocomplete="new-password" placeholder="Create a password" />
+            </div>
+            <div class="setting-group">
+              <div class="setting-label"><span>Confirm Password</span></div>
+              <input class="input" id="reg-pass2" type="password" minlength="4" autocomplete="new-password" placeholder="Re-enter your password" />
+            </div>
+            <button class="btn btn-primary btn-lg" id="btn-do-register" style="width:100%">Create Account</button>
           ` : `
-            <div class="auth-tabs">
-              <button class="auth-tab ${tab === 'register' ? 'active' : ''}" id="tab-register">New User (Create)</button>
-              <button class="auth-tab ${tab === 'login' ? 'active' : ''}" id="tab-login">Existing User (Sign In)</button>
+            <div class="setting-group">
+              <div class="setting-label"><span>User ID</span></div>
+              <input class="input" id="login-uid" maxlength="24" autocomplete="username" placeholder="Enter your User ID" />
             </div>
-
-            <div class="warning-box">
-              <strong>⚠️ No Forgot Password Option:</strong> Save your generated <strong>Unique ID</strong> and remember your password — accounts cannot be recovered if lost.
+            <div class="setting-group">
+              <div class="setting-label"><span>Password</span></div>
+              <input class="input" id="login-pass" type="password" autocomplete="current-password" placeholder="Enter your password" />
             </div>
-
-            ${errorMsg ? `<div class="auth-error">${escapeHtml(errorMsg)}</div>` : ''}
-
-            ${tab === 'register' ? `
-              <div class="setting-group">
-                <div class="setting-label"><span>Nickname</span></div>
-                <input class="input" id="reg-nick" maxlength="20" value="${escapeHtml(state.profile.nickname)}" placeholder="Choose your display nickname" />
-              </div>
-              <div class="setting-group">
-                <div class="setting-label"><span>Avatar</span></div>
-                <div class="avatar-picker">
-                  ${state.meta.avatars.map(av => `<button class="avatar-opt ${av === pickedAvatar ? 'selected' : ''}" data-reg-av="${av}">${av}</button>`).join('')}
-                </div>
-              </div>
-              <div class="setting-group">
-                <div class="setting-label"><span>Password (min 4 chars)</span><span>Remember this!</span></div>
-                <input class="input" id="reg-pass" type="password" minlength="4" placeholder="Create a password you will remember" />
-              </div>
-              <button class="btn btn-primary btn-lg" id="btn-do-register" style="width:100%">Create Account &amp; Get Unique ID</button>
-            ` : `
-              <div class="setting-group">
-                <div class="setting-label"><span>Your Unique ID</span><span>e.g. RR-7K4M92</span></div>
-                <input class="input input-code" id="login-uid" style="max-width:none;text-align:left;letter-spacing:0.1em" placeholder="RR-XXXXXX" />
-              </div>
-              <div class="setting-group">
-                <div class="setting-label"><span>Password</span></div>
-                <input class="input" id="login-pass" type="password" placeholder="Enter your password" />
-              </div>
-              <button class="btn btn-primary btn-lg" id="btn-do-login" style="width:100%">Sign In</button>
-            `}
-
-            ${canDismiss ? `<button class="btn btn-ghost btn-sm" id="auth-guest" style="width:100%;margin-top:10px">Continue as Guest for now</button>` : ''}
+            <button class="btn btn-primary btn-lg" id="btn-do-login" style="width:100%">Sign In</button>
           `}
+
+          ${canDismiss ? `<button class="btn btn-ghost btn-sm" id="auth-guest" style="width:100%;margin-top:10px">Continue as Guest for now</button>` : ''}
         </div>
       </div>
     `;
@@ -2613,14 +2610,32 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
     });
 
     document.getElementById('btn-do-register')?.addEventListener('click', async () => {
-      const nickname = (document.getElementById('reg-nick')?.value || '').trim();
+      const uniqueId = (document.getElementById('reg-uid')?.value || '').trim();
+      const nickname = (document.getElementById('reg-nick')?.value || '').trim() || uniqueId;
       const password = document.getElementById('reg-pass')?.value || '';
+      const password2 = document.getElementById('reg-pass2')?.value || '';
       errorMsg = '';
+      if (!/^[a-zA-Z0-9._-]{3,24}$/.test(uniqueId)) {
+        errorMsg = 'User ID must be 3–24 characters using only letters, numbers, dots (.), underscores (_), or hyphens (-).';
+        draw();
+        return;
+      }
+      if (password.length < 4) {
+        errorMsg = 'Password must be at least 4 characters.';
+        draw();
+        return;
+      }
+      if (password !== password2) {
+        errorMsg = 'Passwords do not match. Please re-enter carefully.';
+        draw();
+        return;
+      }
       try {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            uniqueId,
             nickname,
             avatar: pickedAvatar,
             password,
@@ -2638,11 +2653,10 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
         state.profile = { ...createDefaultProfile(), ...data.user.profile };
         recomputeDayStreak(state.profile);
         saveProfile(state.profile);
-        createdCreds = { uniqueId: data.user.uniqueId };
-        tab = 'created';
+        close();
         sound.correct(2);
+        showToast(`Account created! Welcome, @${data.user.uniqueId}`, 'success');
         render();
-        draw();
       } catch {
         errorMsg = 'Server unreachable. Please try again.';
         draw();
@@ -2650,7 +2664,7 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
     });
 
     document.getElementById('btn-do-login')?.addEventListener('click', async () => {
-      const uniqueId = (document.getElementById('login-uid')?.value || '').trim().toUpperCase();
+      const uniqueId = (document.getElementById('login-uid')?.value || '').trim();
       const password = document.getElementById('login-pass')?.value || '';
       errorMsg = '';
       try {
@@ -2672,21 +2686,12 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
         saveProfile(state.profile);
         close();
         sound.correct(2);
-        showToast(`Welcome back, ${state.profile.nickname} (${data.user.uniqueId})!`, 'success');
+        showToast(`Welcome back, ${state.profile.nickname} (@${data.user.uniqueId})!`, 'success');
         render();
       } catch {
         errorMsg = 'Server unreachable. Please try again.';
         draw();
       }
-    });
-
-    document.getElementById('auth-copy-id')?.addEventListener('click', () => {
-      if (createdCreds?.uniqueId) copyText(createdCreds.uniqueId, `Unique ID ${createdCreds.uniqueId} copied!`);
-    });
-    document.getElementById('auth-done')?.addEventListener('click', () => {
-      close();
-      showToast(`Signed in as ${state.profile.nickname} (${state.auth.uniqueId})`, 'success');
-      render();
     });
   }
 
@@ -2805,9 +2810,9 @@ function openFeedbackModal() {
 
 function renderFooter() {
   if (!footerEl) return;
-  const total = state.meta?.totalQuestions || 10466;
+  const total = state.meta?.totalQuestions;
   footerEl.innerHTML = `
-    <div><strong>RankRush</strong> • ${total.toLocaleString()} verified competitive exam questions across 6 topics</div>
+    <div><strong>RankRush</strong> • ${total ? `${total.toLocaleString()} verified` : '100,000+ verified'} competitive exam questions across 6 topics</div>
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
       <button class="btn btn-ghost btn-sm" id="footer-feedback">💡 Suggest Features / Feedback</button>
       <a href="mailto:${FEEDBACK_EMAIL}" style="color:var(--primary);font-weight:600;text-decoration:none">${FEEDBACK_EMAIL}</a>

@@ -62,7 +62,7 @@ const SEED_ENTRIES = [
 function emptyStore() {
   return {
     players: [...SEED_ENTRIES],
-    users: {}, // uniqueId -> user record with passwordHash, salt, token, profile
+    users: {}, // userId (lowercase) -> user record with uniqueId (display), passwordHash, salt, token, profile
     feedback: [] // submitted feedback entries
   };
 }
@@ -112,13 +112,10 @@ function verifyPassword(password, salt, expectedHash) {
   return crypto.timingSafeEqual(actual, expected);
 }
 
-function generateUniqueUserId() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let id = 'RR-';
-  for (let i = 0; i < 6; i++) {
-    id += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return cache.users[id] ? generateUniqueUserId() : id;
+const USER_ID_RE = /^[a-zA-Z0-9._-]{3,24}$/;
+
+function normalizeUserKey(raw) {
+  return String(raw || '').trim().toLowerCase();
 }
 
 function makeToken() {
@@ -134,23 +131,34 @@ function publicUser(u) {
 }
 
 // ---------------- AUTH ----------------
-export function registerUser({ nickname, avatar = '🔥', password, profileData = null }) {
-  const cleanNick = String(nickname || '').trim().slice(0, 20);
+export function registerUser({ uniqueId, nickname, avatar = '🔥', password, profileData = null }) {
+  const displayId = String(uniqueId || '').trim();
+  const userKey = normalizeUserKey(displayId);
   const cleanPass = String(password || '');
-  if (!cleanNick || cleanNick.length < 2) {
-    return { ok: false, error: 'Nickname must be at least 2 characters.' };
+
+  if (!USER_ID_RE.test(displayId)) {
+    return {
+      ok: false,
+      error: 'User ID must be 3–24 characters using only letters, numbers, dots (.), underscores (_), or hyphens (-).'
+    };
+  }
+  if (cache.users[userKey]) {
+    return { ok: false, error: `User ID "${displayId}" is already taken. Please choose a different one.` };
+  }
+  const cleanNick = String(nickname || displayId).trim().slice(0, 20) || displayId.slice(0, 20);
+  if (cleanNick.length < 2) {
+    return { ok: false, error: 'Display nickname must be at least 2 characters.' };
   }
   if (cleanPass.length < 4) {
     return { ok: false, error: 'Password must be at least 4 characters.' };
   }
 
-  const uniqueId = generateUniqueUserId();
   const { salt, hash } = hashPassword(cleanPass);
   const token = makeToken();
 
   const baseProfile = profileData && typeof profileData === 'object' ? { ...profileData } : {};
   const profile = {
-    playerId: uniqueId,
+    playerId: displayId,
     nickname: cleanNick,
     avatar: String(avatar || '🔥').slice(0, 8),
     equippedTitleId: baseProfile.equippedTitleId || 'contender',
@@ -175,8 +183,8 @@ export function registerUser({ nickname, avatar = '🔥', password, profileData 
     matchHistory: Array.isArray(baseProfile.matchHistory) ? baseProfile.matchHistory.slice(0, 20) : []
   };
 
-  cache.users[uniqueId] = {
-    uniqueId,
+  cache.users[userKey] = {
+    uniqueId: displayId,
     salt,
     passwordHash: hash,
     token,
@@ -185,7 +193,7 @@ export function registerUser({ nickname, avatar = '🔥', password, profileData 
   };
 
   upsertPlayerStats({
-    playerId: uniqueId,
+    playerId: displayId,
     nickname: profile.nickname,
     avatar: profile.avatar,
     title: 'Arena Rookie',
@@ -201,18 +209,18 @@ export function registerUser({ nickname, avatar = '🔥', password, profileData 
   });
 
   saveStore(cache);
-  return { ok: true, token, user: publicUser(cache.users[uniqueId]) };
+  return { ok: true, token, user: publicUser(cache.users[userKey]) };
 }
 
 export function loginUser({ uniqueId, password }) {
-  const cleanId = String(uniqueId || '').trim().toUpperCase();
+  const userKey = normalizeUserKey(uniqueId);
   const cleanPass = String(password || '');
-  const user = cache.users[cleanId];
+  const user = cache.users[userKey];
   if (!user) {
-    return { ok: false, error: 'Unique ID not found. Check your ID (e.g., RR-XXXXXX) or create a new account.' };
+    return { ok: false, error: 'User ID not found. Check your spelling or create a new account.' };
   }
   if (!verifyPassword(cleanPass, user.salt, user.passwordHash)) {
-    return { ok: false, error: 'Incorrect password. Remember: there is no forgot-password reset.' };
+    return { ok: false, error: 'Incorrect password.' };
   }
   user.token = makeToken();
   saveStore(cache);
@@ -220,8 +228,8 @@ export function loginUser({ uniqueId, password }) {
 }
 
 export function syncUserProfile({ uniqueId, token, profile, titleName, titleColor }) {
-  const cleanId = String(uniqueId || '').trim().toUpperCase();
-  const user = cache.users[cleanId];
+  const userKey = normalizeUserKey(uniqueId);
+  const user = cache.users[userKey];
   if (!user || !token || user.token !== token) {
     return { ok: false, error: 'Invalid or expired session.' };
   }
@@ -229,10 +237,10 @@ export function syncUserProfile({ uniqueId, token, profile, titleName, titleColo
     user.profile = {
       ...user.profile,
       ...profile,
-      playerId: cleanId
+      playerId: user.uniqueId
     };
     upsertPlayerStats({
-      playerId: cleanId,
+      playerId: user.uniqueId,
       nickname: user.profile.nickname,
       avatar: user.profile.avatar,
       title: titleName || 'Arena Rookie',
