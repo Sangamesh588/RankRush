@@ -2791,9 +2791,10 @@ function openFeedbackModal() {
             </strong>
             <p class="muted" style="font-size:0.86rem;margin:6px 0 14px">
               ${data.emailed
-                ? `Delivered to <strong>${FEEDBACK_EMAIL}</strong>. Thank you!`
-                : `Saved on the server. Click below to also send it directly via your email app to <strong>${FEEDBACK_EMAIL}</strong>.`}
+                ? `Delivered to <strong>${escapeHtml(data.recipient || FEEDBACK_EMAIL)}</strong>. Thank you!`
+                : `Saved on the server. Click below to also send it directly via your email app to <strong>${escapeHtml(data.recipient || FEEDBACK_EMAIL)}</strong>.`}
             </p>
+            ${!data.emailed && data.emailError ? `<div class="auth-error" style="text-align:left;font-size:0.78rem;margin:0 0 12px">${escapeHtml(data.emailError)}</div>` : ''}
             <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px">
               <a class="btn btn-primary" href="${escapeHtml(data.mailtoUrl)}">📧 Open Email App</a>
               <button class="btn btn-secondary" id="fb-done-close">Done</button>

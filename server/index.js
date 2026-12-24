@@ -99,37 +99,56 @@ app.post('/api/feedback', async (req, res) => {
   if (!saved.ok) return res.status(400).json(saved);
 
   const e = saved.entry;
+  const recipient = (process.env.FEEDBACK_EMAIL || FEEDBACK_EMAIL).trim();
   const subject = `[RankRush Feedback] ${e.category} — from ${e.senderName}`;
   const body = [
     `Category: ${e.category}`,
-    `From: ${e.senderName}${e.playerId ? ` (${e.playerId})` : ''}`,
+    `From: ${e.senderName}${e.playerId ? ` (@${e.playerId})` : ''}`,
     e.senderEmail ? `Reply Email: ${e.senderEmail}` : '',
     '',
     'Message:',
     e.message
   ].filter(Boolean).join('\n');
 
-  const mailtoUrl = `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const mailtoUrl = `mailto:${recipient}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
+  const apiKey = String(process.env.RESEND_API_KEY || '').trim();
+  const fromAddr = String(process.env.FEEDBACK_FROM || 'RankRush <onboarding@resend.dev>').trim();
 
   let emailed = false;
-  if (process.env.RESEND_API_KEY) {
+  let emailError = '';
+  if (!apiKey) {
+    emailError = 'RESEND_API_KEY is not set in the server environment (or redeploy after adding it).';
+    console.warn('[feedback]', emailError);
+  } else {
     try {
+      const payload = {
+        from: fromAddr,
+        to: [recipient],
+        subject,
+        text: body
+      };
+      if (e.senderEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.senderEmail)) {
+        payload.reply_to = e.senderEmail;
+      }
       const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+          Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          from: process.env.FEEDBACK_FROM || 'RankRush <onboarding@resend.dev>',
-          to: [FEEDBACK_EMAIL],
-          subject,
-          text: body
-        })
+        body: JSON.stringify(payload)
       });
-      emailed = r.ok;
-    } catch {
-      emailed = false;
+      if (r.ok) {
+        emailed = true;
+      } else {
+        const errText = await r.text();
+        emailError = `Resend returned ${r.status}: ${errText.slice(0, 220)}`;
+        console.error('[feedback] Resend failed:', emailError);
+      }
+    } catch (err) {
+      emailError = `Resend request error: ${err?.message || 'Unknown error'}`;
+      console.error('[feedback]', emailError);
     }
   }
 
@@ -137,7 +156,8 @@ app.post('/api/feedback', async (req, res) => {
     ok: true,
     id: e.id,
     emailed,
-    recipient: FEEDBACK_EMAIL,
+    emailError: emailed ? '' : emailError,
+    recipient,
     mailtoUrl
   });
 });
