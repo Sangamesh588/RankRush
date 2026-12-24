@@ -1237,9 +1237,9 @@ function renderHome() {
           </p>
           <div class="hero-actions">
             <button class="btn btn-primary btn-lg" id="home-open-coach">🧠 AI Exam Coach${getRevisionStats(p).due.length ? ` (${getRevisionStats(p).due.length} Due)` : ''}</button>
-            <button class="btn btn-cyan btn-lg" id="home-vs-bot">🤖 Battle Robot</button>
-            <button class="btn btn-secondary btn-lg" id="home-create-mp">👥 Play Friends</button>
-            <button class="btn btn-secondary btn-lg" id="home-solo-test">📝 Exam Test</button>
+            <button class="btn btn-primary btn-lg" id="home-vs-bot">🤖 Battle Robot</button>
+            <button class="btn btn-primary btn-lg" id="home-create-mp">👥 Play Friends</button>
+            <button class="btn btn-primary btn-lg" id="home-solo-test">📝 Exam Test</button>
           </div>
 
           <div class="join-bar">
