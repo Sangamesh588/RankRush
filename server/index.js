@@ -22,7 +22,8 @@ import {
   registerUser,
   loginUser,
   syncUserProfile,
-  saveFeedback
+  saveFeedback,
+  isDurableStoreEnabled
 } from './store.js';
 
 const FEEDBACK_EMAIL = 'sangameshnidode58@gmail.com';
@@ -44,6 +45,7 @@ const io = new Server(server, {
 app.get('/api/meta', (_req, res) => {
   res.json({
     totalQuestions: getTotalQuestions(),
+    durableStore: isDurableStoreEnabled(),
     topics: TOPICS,
     topicCounts: getTopicCounts(),
     examTags: EXAM_TAGS,
@@ -62,48 +64,74 @@ app.post('/api/questions', (req, res) => {
   res.json({ count: questions.length, questions });
 });
 
-app.get('/api/leaderboard', (req, res) => {
-  const sort = String(req.query.sort || 'rating');
-  const exam = String(req.query.exam || '');
-  const state = String(req.query.state || '');
-  const college = String(req.query.college || '');
-  res.json({
-    sort,
-    filters: getLeaderboardFilters(),
-    leaderboard: getLeaderboard(sort, { exam, state, college })
-  });
+app.get('/api/leaderboard', async (req, res) => {
+  try {
+    const sort = String(req.query.sort || 'rating');
+    const exam = String(req.query.exam || '');
+    const state = String(req.query.state || '');
+    const college = String(req.query.college || '');
+    const [filters, leaderboard] = await Promise.all([
+      getLeaderboardFilters(),
+      getLeaderboard(sort, { exam, state, college })
+    ]);
+    res.json({ sort, filters, leaderboard });
+  } catch (err) {
+    console.error('[leaderboard]', err.message);
+    res.status(500).json({ error: 'Database error loading leaderboard.' });
+  }
 });
 
-app.post('/api/leaderboard/submit', (req, res) => {
-  const saved = upsertPlayerStats(req.body);
-  if (!saved) {
-    return res.status(400).json({ error: 'Invalid player stats payload' });
+app.post('/api/leaderboard/submit', async (req, res) => {
+  try {
+    const saved = await upsertPlayerStats(req.body);
+    if (!saved) {
+      return res.status(400).json({ error: 'Invalid player stats payload' });
+    }
+    const leaderboard = await getLeaderboard('rating');
+    res.json({ ok: true, entry: saved, leaderboard });
+  } catch (err) {
+    console.error('[leaderboard/submit]', err.message);
+    res.status(500).json({ error: 'Database error saving stats.' });
   }
-  res.json({ ok: true, entry: saved, leaderboard: getLeaderboard('rating') });
 });
 
 // ---------------- AUTH API ----------------
-app.post('/api/auth/register', (req, res) => {
-  const result = registerUser(req.body || {});
-  if (!result.ok) return res.status(400).json(result);
-  res.status(201).json(result);
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    const result = await registerUser(req.body || {});
+    if (!result.ok) return res.status(400).json(result);
+    res.status(201).json(result);
+  } catch (err) {
+    console.error('[auth/register]', err.message);
+    res.status(500).json({ ok: false, error: 'Database error creating account. Please try again.' });
+  }
 });
 
-app.post('/api/auth/login', (req, res) => {
-  const result = loginUser(req.body || {});
-  if (!result.ok) return res.status(401).json(result);
-  res.json(result);
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const result = await loginUser(req.body || {});
+    if (!result.ok) return res.status(401).json(result);
+    res.json(result);
+  } catch (err) {
+    console.error('[auth/login]', err.message);
+    res.status(500).json({ ok: false, error: 'Database error signing in. Please try again.' });
+  }
 });
 
-app.post('/api/auth/sync', (req, res) => {
-  const result = syncUserProfile(req.body || {});
-  if (!result.ok) return res.status(401).json(result);
-  res.json(result);
+app.post('/api/auth/sync', async (req, res) => {
+  try {
+    const result = await syncUserProfile(req.body || {});
+    if (!result.ok) return res.status(401).json(result);
+    res.json(result);
+  } catch (err) {
+    console.error('[auth/sync]', err.message);
+    res.status(500).json({ ok: false, error: 'Database error syncing profile.' });
+  }
 });
 
 // ---------------- FEEDBACK API ----------------
 app.post('/api/feedback', async (req, res) => {
-  const saved = saveFeedback(req.body || {});
+  const saved = await saveFeedback(req.body || {});
   if (!saved.ok) return res.status(400).json(saved);
 
   const e = saved.entry;

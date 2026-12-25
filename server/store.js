@@ -10,22 +10,58 @@ const LEGACY_STORE_PATH = path.join(__dirname, 'data', 'store.json');
 
 const SEED_ENTRIES = [];
 
+// Durable Upstash Redis REST configuration (supports both Upstash and legacy Vercel KV env names)
+function getRedisConfig() {
+  const url = String(process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').trim().replace(/\/+$/, '');
+  const token = String(process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '').trim();
+  return url && token ? { url, token } : null;
+}
+
+const HAS_REDIS = Boolean(getRedisConfig());
+if (process.env.VERCEL && !HAS_REDIS) {
+  console.warn('[store] UPSTASH_REDIS_REST_URL/TOKEN not set — accounts & leaderboard will use ephemeral /tmp storage.');
+}
+
+const REDIS_USER_HASH = 'rr:users:v1';
+const REDIS_PLAYER_HASH = 'rr:players:v1';
+const REDIS_FEEDBACK_KEY = 'rr:feedback:v1';
+
+async function redisCmd(commandArray) {
+  const cfg = getRedisConfig();
+  if (!cfg) return null;
+  const res = await fetch(cfg.url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cfg.token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(commandArray)
+  });
+  if (!res.ok) {
+    const txt = await res.text();
+    throw new Error(`Redis REST ${res.status}: ${txt.slice(0, 160)}`);
+  }
+  const data = await res.json();
+  if (data.error) throw new Error(`Redis error: ${data.error}`);
+  return data.result;
+}
+
 function emptyStore() {
   return {
     players: [...SEED_ENTRIES],
-    users: {}, // userId (lowercase) -> user record with uniqueId (display), passwordHash, salt, token, profile
-    feedback: [] // submitted feedback entries
+    users: {}, // userId (lowercase) -> user record
+    feedback: []
   };
 }
 
-function loadStore() {
+function loadStoreFromDisk() {
   try {
     const readPath = fs.existsSync(STORE_PATH)
       ? STORE_PATH
       : (!process.env.VERCEL && fs.existsSync(LEGACY_STORE_PATH) ? LEGACY_STORE_PATH : null);
     if (!readPath) {
       const initial = emptyStore();
-      saveStore(initial);
+      saveStoreToDisk(initial);
       return initial;
     }
     const raw = fs.readFileSync(readPath, 'utf-8');
@@ -40,7 +76,7 @@ function loadStore() {
   }
 }
 
-function saveStore(store) {
+function saveStoreToDisk(store) {
   try {
     fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf-8');
   } catch (err) {
@@ -48,7 +84,57 @@ function saveStore(store) {
   }
 }
 
-let cache = loadStore();
+let cache = loadStoreFromDisk();
+
+function refreshFromDisk() {
+  if (!getRedisConfig()) {
+    cache = loadStoreFromDisk();
+  }
+}
+
+async function getUserRecord(userKey) {
+  if (getRedisConfig()) {
+    const raw = await redisCmd(['HGET', REDIS_USER_HASH, userKey]);
+    return raw ? JSON.parse(raw) : null;
+  }
+  refreshFromDisk();
+  return cache.users[userKey] || null;
+}
+
+async function setUserRecord(userKey, record) {
+  cache.users[userKey] = record;
+  if (getRedisConfig()) {
+    await redisCmd(['HSET', REDIS_USER_HASH, userKey, JSON.stringify(record)]);
+    return;
+  }
+  saveStoreToDisk(cache);
+}
+
+async function getAllPlayers() {
+  if (getRedisConfig()) {
+    const rawList = await redisCmd(['HVALS', REDIS_PLAYER_HASH]);
+    if (!Array.isArray(rawList)) return [];
+    const parsed = [];
+    for (const raw of rawList) {
+      try { parsed.push(JSON.parse(raw)); } catch {}
+    }
+    return parsed;
+  }
+  refreshFromDisk();
+  return [...cache.players];
+}
+
+async function savePlayerRecord(entry) {
+  const idx = cache.players.findIndex(p => p.playerId === entry.playerId);
+  if (idx >= 0) cache.players[idx] = { ...cache.players[idx], ...entry };
+  else cache.players.push(entry);
+
+  if (getRedisConfig()) {
+    await redisCmd(['HSET', REDIS_PLAYER_HASH, entry.playerId, JSON.stringify(entry)]);
+    return;
+  }
+  saveStoreToDisk(cache);
+}
 
 // ---------------- PASSWORD HELPERS ----------------
 function hashPassword(password, saltHex = crypto.randomBytes(16).toString('hex')) {
@@ -81,8 +167,12 @@ function publicUser(u) {
   };
 }
 
+export function isDurableStoreEnabled() {
+  return Boolean(getRedisConfig());
+}
+
 // ---------------- AUTH ----------------
-export function registerUser({ uniqueId, nickname, avatar = '🔥', password, profileData = null }) {
+export async function registerUser({ uniqueId, nickname, avatar = '🔥', password, profileData = null }) {
   const displayId = String(uniqueId || '').trim();
   const userKey = normalizeUserKey(displayId);
   const cleanPass = String(password || '');
@@ -93,7 +183,8 @@ export function registerUser({ uniqueId, nickname, avatar = '🔥', password, pr
       error: 'User ID must be 3–24 characters using only letters, numbers, dots (.), underscores (_), or hyphens (-).'
     };
   }
-  if (cache.users[userKey]) {
+  const existing = await getUserRecord(userKey);
+  if (existing) {
     return { ok: false, error: `User ID "${displayId}" is already taken. Please choose a different one.` };
   }
   const cleanNick = String(nickname || displayId).trim().slice(0, 20) || displayId.slice(0, 20);
@@ -137,7 +228,7 @@ export function registerUser({ uniqueId, nickname, avatar = '🔥', password, pr
     matchHistory: Array.isArray(baseProfile.matchHistory) ? baseProfile.matchHistory.slice(0, 20) : []
   };
 
-  cache.users[userKey] = {
+  const record = {
     uniqueId: displayId,
     salt,
     passwordHash: hash,
@@ -146,7 +237,9 @@ export function registerUser({ uniqueId, nickname, avatar = '🔥', password, pr
     profile
   };
 
-  upsertPlayerStats({
+  await setUserRecord(userKey, record);
+
+  await upsertPlayerStats({
     playerId: displayId,
     nickname: profile.nickname,
     avatar: profile.avatar,
@@ -165,28 +258,30 @@ export function registerUser({ uniqueId, nickname, avatar = '🔥', password, pr
     dayStreak: profile.currentDayStreak
   });
 
-  saveStore(cache);
-  return { ok: true, token, user: publicUser(cache.users[userKey]) };
+  return { ok: true, token, user: publicUser(record), durable: isDurableStoreEnabled() };
 }
 
-export function loginUser({ uniqueId, password }) {
+export async function loginUser({ uniqueId, password }) {
   const userKey = normalizeUserKey(uniqueId);
   const cleanPass = String(password || '');
-  const user = cache.users[userKey];
+  const user = await getUserRecord(userKey);
   if (!user) {
-    return { ok: false, error: 'User ID not found. Check your spelling or create a new account.' };
+    const hint = process.env.VERCEL && !isDurableStoreEnabled()
+      ? ' (Server database not connected yet — connect Upstash Redis in Vercel Storage so accounts persist across requests.)'
+      : '';
+    return { ok: false, error: `User ID not found. Check your spelling or create a new account.${hint}` };
   }
   if (!verifyPassword(cleanPass, user.salt, user.passwordHash)) {
     return { ok: false, error: 'Incorrect password.' };
   }
   user.token = makeToken();
-  saveStore(cache);
+  await setUserRecord(userKey, user);
   return { ok: true, token: user.token, user: publicUser(user) };
 }
 
-export function syncUserProfile({ uniqueId, token, profile, titleName, titleColor }) {
+export async function syncUserProfile({ uniqueId, token, profile, titleName, titleColor }) {
   const userKey = normalizeUserKey(uniqueId);
-  const user = cache.users[userKey];
+  const user = await getUserRecord(userKey);
   if (!user || !token || user.token !== token) {
     return { ok: false, error: 'Invalid or expired session.' };
   }
@@ -196,7 +291,8 @@ export function syncUserProfile({ uniqueId, token, profile, titleName, titleColo
       ...profile,
       playerId: user.uniqueId
     };
-    upsertPlayerStats({
+    await setUserRecord(userKey, user);
+    await upsertPlayerStats({
       playerId: user.uniqueId,
       nickname: user.profile.nickname,
       avatar: user.profile.avatar,
@@ -214,13 +310,12 @@ export function syncUserProfile({ uniqueId, token, profile, titleName, titleColo
       bestCombo: user.profile.bestCombo,
       dayStreak: user.profile.currentDayStreak
     });
-    saveStore(cache);
   }
   return { ok: true, user: publicUser(user) };
 }
 
 // ---------------- FEEDBACK ----------------
-export function saveFeedback({ category, message, senderName, senderEmail, playerId }) {
+export async function saveFeedback({ category, message, senderName, senderEmail, playerId }) {
   const cleanMsg = String(message || '').trim().slice(0, 2000);
   if (cleanMsg.length < 5) {
     return { ok: false, error: 'Please write at least 5 characters of feedback.' };
@@ -234,19 +329,25 @@ export function saveFeedback({ category, message, senderName, senderEmail, playe
     playerId: String(playerId || '').slice(0, 40),
     createdAt: Date.now()
   };
-  cache.feedback.unshift(entry);
-  cache.feedback = cache.feedback.slice(0, 200);
-  saveStore(cache);
+  if (getRedisConfig()) {
+    await redisCmd(['LPUSH', REDIS_FEEDBACK_KEY, JSON.stringify(entry)]);
+    await redisCmd(['LTRIM', REDIS_FEEDBACK_KEY, 0, 199]);
+  } else {
+    refreshFromDisk();
+    cache.feedback.unshift(entry);
+    cache.feedback = cache.feedback.slice(0, 200);
+    saveStoreToDisk(cache);
+  }
   return { ok: true, entry };
 }
 
 // ---------------- LEADERBOARD ----------------
-export function getLeaderboard(sortBy = 'rating', { exam = '', state = '', college = '' } = {}) {
+export async function getLeaderboard(sortBy = 'rating', { exam = '', state = '', college = '' } = {}) {
   const cleanExam = String(exam || '').trim().toLowerCase();
   const cleanState = String(state || '').trim().toLowerCase();
   const cleanCollege = String(college || '').trim().toLowerCase();
 
-  let players = cache.players.filter(p => !p.isBot);
+  let players = (await getAllPlayers()).filter(p => !p.isBot);
   if (cleanExam && cleanExam !== 'all') {
     players = players.filter(p => String(p.targetExam || '').toLowerCase() === cleanExam);
   }
@@ -272,11 +373,11 @@ export function getLeaderboard(sortBy = 'rating', { exam = '', state = '', colle
   return players.slice(0, 50);
 }
 
-export function getLeaderboardFilters() {
+export async function getLeaderboardFilters() {
   const exams = new Set();
   const states = new Set();
   const colleges = new Set();
-  for (const p of cache.players) {
+  for (const p of await getAllPlayers()) {
     if (p.isBot) continue;
     if (p.targetExam) exams.add(p.targetExam);
     if (p.stateRegion) states.add(p.stateRegion);
@@ -289,7 +390,7 @@ export function getLeaderboardFilters() {
   };
 }
 
-export function upsertPlayerStats(payload) {
+export async function upsertPlayerStats(payload) {
   if (!payload || !payload.playerId || typeof payload.nickname !== 'string') {
     return null;
   }
@@ -316,12 +417,6 @@ export function upsertPlayerStats(payload) {
     updatedAt: Date.now()
   };
 
-  const idx = cache.players.findIndex(p => p.playerId === cleanId);
-  if (idx >= 0) {
-    cache.players[idx] = { ...cache.players[idx], ...entry };
-  } else {
-    cache.players.push(entry);
-  }
-  saveStore(cache);
+  await savePlayerRecord(entry);
   return entry;
 }
