@@ -304,20 +304,24 @@ function ensureSocket() {
       }
       state.room = res.room;
       if (res.phase === 'playing' && res.question) {
+        const pendingPick = state.mpQuestionIndex === res.questionIndex ? state.mpSelectedOption : null;
         clearTimers();
         state.mpQuestion = res.question;
         state.mpQuestionIndex = res.questionIndex;
         state.mpTotalQuestions = res.totalQuestions;
-        state.mpSelectedOption = res.selectedOption ?? null;
+        state.mpSelectedOption = res.selectedOption ?? pendingPick ?? null;
         state.mpReveal = null;
         state.view = 'quiz';
         render();
+        if (pendingPick !== null && (res.selectedOption === null || res.selectedOption === undefined)) {
+          socket.emit('game:answer', { optionIndex: pendingPick });
+        }
         startCountdown(res.timePerQuestion, () => {
           state.autoNextTimer = setTimeout(() => {
             if (state.view === 'quiz' && !state.mpReveal && state.mpQuestionIndex === res.questionIndex) {
               requestRoomSync();
             }
-          }, 1500);
+          }, 1200);
         });
       } else if (res.phase === 'reveal' && res.reveal) {
         clearTimers();
@@ -381,7 +385,7 @@ function ensureSocket() {
     clearTimers();
     state.room = payload.room;
     state.mpReveal = payload;
-    const me = state.room.players.find(p => p.id === state.socket.id);
+    const me = state.room.players.find(p => p.id === state.socket.id || p.playerId === state.profile.playerId);
     if (me) {
       if (me.lastAnswer === payload.correctIndex) sound.correct(me.streak || 1);
       else sound.wrong();
@@ -392,20 +396,21 @@ function ensureSocket() {
       if (state.view === 'quiz' && state.mpReveal && state.mpQuestionIndex === expectedIdx) {
         requestRoomSync();
       }
-    }, (payload.autoNextMs || 4800) + 2000);
+    }, (payload.autoNextMs || 4800) + 1200);
   });
 
   socket.on('game:finished', (payload) => {
     clearTimers();
     state.room = payload.room;
     sound.victory();
-    const myEntry = payload.standings.find(p => p.id === state.socket.id);
+    const myEntry = payload.standings.find(p => p.id === state.socket.id || p.playerId === state.profile.playerId);
+    const myIdForReview = myEntry?.id || state.socket.id;
     const perTopic = {};
     let totalTimeForCorrect = 0;
     let correctCount = 0;
 
     const review = payload.review.map(item => {
-      const myAnsObj = item.answersByPlayer.find(a => a.id === state.socket.id);
+      const myAnsObj = item.answersByPlayer.find(a => a.id === myIdForReview || a.id === state.socket.id);
       const chosen = myAnsObj ? myAnsObj.chosen : -1;
       if (!perTopic[item.topic]) perTopic[item.topic] = { correct: 0, wrong: 0, skipped: 0 };
       if (chosen === item.answer) {
@@ -2063,7 +2068,7 @@ function renderQuiz() {
     : q.explanation;
 
   const myPlayer = isMP
-    ? state.room.players.find(p => p.id === state.socket?.id)
+    ? state.room.players.find(p => p.id === state.socket?.id || p.playerId === state.profile.playerId)
     : state.game.players.find(p => p.id === 'me');
   const myStreak = myPlayer?.streak || 0;
   const botBanter = isMP ? state.mpReveal?.botBanter : state.game?.botBanter;

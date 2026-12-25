@@ -520,6 +520,7 @@ function revealQuestionRound(room) {
   }
 
   room.phase = 'reveal';
+  room.revealStartedAt = Date.now();
 
   // Pick optional bot banter line
   const bot = room.players.find(p => p.isBot && p.botProfile);
@@ -580,6 +581,29 @@ function finishRoomGame(room) {
       answersByPlayer: item.answersByPlayer
     }))
   });
+}
+
+function advanceRoomIfExpired(room) {
+  if (!room) return;
+  const now = Date.now();
+  if (room.phase === 'playing' && room.questionStartedAt) {
+    const limitMs = (room.settings?.timePerQuestion || 20) * 1000;
+    if (now - room.questionStartedAt >= limitMs) {
+      revealQuestionRound(room);
+    }
+  } else if (room.phase === 'reveal' && room.revealStartedAt) {
+    const isLast = room.currentIndex + 1 >= room.questions.length;
+    const waitMs = isLast ? 3600 : 4400;
+    if (now - room.revealStartedAt >= waitMs) {
+      clearRoomTimers(room);
+      if (isLast) {
+        finishRoomGame(room);
+      } else {
+        room.currentIndex += 1;
+        startQuestionRound(room);
+      }
+    }
+  }
 }
 
 function clearDisconnectTimer(player) {
@@ -888,6 +912,8 @@ io.on('connection', (socket) => {
     socketToRoom.set(socket.id, cleanCode);
     socket.join(cleanCode);
 
+    advanceRoomIfExpired(room);
+
     const elapsedSec = room.questionStartedAt ? (Date.now() - room.questionStartedAt) / 1000 : 0;
     const remainingSec = Math.max(1, Math.round((room.settings.timePerQuestion - elapsedSec) * 10) / 10);
     const q = room.questions[room.currentIndex];
@@ -919,6 +945,7 @@ io.on('connection', (socket) => {
       if (typeof cb === 'function') cb({ ok: false, error: 'Room expired or closed.' });
       return;
     }
+    advanceRoomIfExpired(room);
     const player = room.players.find(p => p.id === socket.id);
     const q = room.questions[room.currentIndex];
     const elapsedSec = room.questionStartedAt ? (Date.now() - room.questionStartedAt) / 1000 : 0;
