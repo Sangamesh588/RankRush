@@ -48,6 +48,7 @@ const state = {
   settings: {
     topics: ['history', 'geography', 'mathematics', 'coding', 'aptitude', 'competitive'],
     examTag: 'All',
+    region: 'both', // 'india' | 'world' | 'both'
     difficulty: 'mixed',
     questionCount: 10,
     timePerQuestion: 20, // 0 = untimed (solo only)
@@ -251,10 +252,93 @@ function ensureSocket() {
   }
   const socket = window.io({
     transports: ['websocket'],
-    reconnectionAttempts: 5,
-    reconnectionDelay: 1000
+    reconnection: true,
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 800,
+    reconnectionDelayMax: 4000
   });
   state.socket = socket;
+
+  function handleRoomLost(msg) {
+    clearTimers();
+    state.room = null;
+    state.mpQuestion = null;
+    state.mpReveal = null;
+    state.view = 'home';
+    render();
+    showToast(msg || 'Room expired or closed.', 'error');
+  }
+
+  function requestRoomSync(retryOnFail = true) {
+    if (!state.socket?.connected || !state.room) return;
+    state.socket.emit('room:sync', {}, (res) => {
+      if (res && !res.ok) {
+        if (retryOnFail) {
+          setTimeout(() => requestRoomSync(false), 1200);
+          return;
+        }
+        handleRoomLost(res.error || 'Room connection ended.');
+      }
+    });
+  }
+
+  socket.on('disconnect', () => {
+    if (state.room && (state.view === 'lobby' || state.view === 'quiz')) {
+      showToast('Connection hiccup — reconnecting to match…', 'warn');
+    }
+  });
+
+  function attemptRejoin(retryOnFail = true) {
+    if (!state.room?.code || (state.view !== 'lobby' && state.view !== 'quiz')) return;
+    socket.emit('room:rejoin', {
+      code: state.room.code,
+      playerId: state.profile.playerId
+    }, (res) => {
+      if (!res?.ok) {
+        if (retryOnFail) {
+          setTimeout(() => attemptRejoin(false), 1200);
+          return;
+        }
+        handleRoomLost(res?.error || 'Room expired or closed.');
+        return;
+      }
+      state.room = res.room;
+      if (res.phase === 'playing' && res.question) {
+        clearTimers();
+        state.mpQuestion = res.question;
+        state.mpQuestionIndex = res.questionIndex;
+        state.mpTotalQuestions = res.totalQuestions;
+        state.mpSelectedOption = res.selectedOption ?? null;
+        state.mpReveal = null;
+        state.view = 'quiz';
+        render();
+        startCountdown(res.timePerQuestion, () => {
+          state.autoNextTimer = setTimeout(() => {
+            if (state.view === 'quiz' && !state.mpReveal && state.mpQuestionIndex === res.questionIndex) {
+              requestRoomSync();
+            }
+          }, 1500);
+        });
+      } else if (res.phase === 'reveal' && res.reveal) {
+        clearTimers();
+        state.mpQuestion = res.question || state.mpQuestion;
+        state.mpQuestionIndex = res.questionIndex;
+        state.mpTotalQuestions = res.totalQuestions;
+        state.mpReveal = res.reveal;
+        state.view = 'quiz';
+        render();
+        state.autoNextTimer = setTimeout(requestRoomSync, 3000);
+      } else if (res.phase === 'finished') {
+        requestRoomSync();
+      } else if (state.view === 'lobby') {
+        render();
+      }
+    });
+  }
+
+  socket.on('connect', () => {
+    attemptRejoin(true);
+  });
 
   socket.on('room:updated', (room) => {
     state.room = room;
@@ -275,7 +359,13 @@ function ensureSocket() {
     state.mpReveal = null;
     state.view = 'quiz';
     render();
-    startCountdown(payload.timePerQuestion, () => {});
+    startCountdown(payload.timePerQuestion, () => {
+      state.autoNextTimer = setTimeout(() => {
+        if (state.view === 'quiz' && !state.mpReveal && state.mpQuestionIndex === payload.questionIndex) {
+          requestRoomSync();
+        }
+      }, 1500);
+    });
   });
 
   socket.on('game:player-answered', (payload) => {
@@ -288,10 +378,7 @@ function ensureSocket() {
   });
 
   socket.on('game:reveal', (payload) => {
-    if (state.tickInterval) {
-      clearInterval(state.tickInterval);
-      state.tickInterval = null;
-    }
+    clearTimers();
     state.room = payload.room;
     state.mpReveal = payload;
     const me = state.room.players.find(p => p.id === state.socket.id);
@@ -300,6 +387,12 @@ function ensureSocket() {
       else sound.wrong();
     }
     render();
+    const expectedIdx = state.mpQuestionIndex;
+    state.autoNextTimer = setTimeout(() => {
+      if (state.view === 'quiz' && state.mpReveal && state.mpQuestionIndex === expectedIdx) {
+        requestRoomSync();
+      }
+    }, (payload.autoNextMs || 4800) + 2000);
   });
 
   socket.on('game:finished', (payload) => {
@@ -569,6 +662,7 @@ async function startLocalMatch(mode) {
         topics: s.topics,
         difficulty: s.difficulty,
         examTag: s.examTag,
+        region: s.region || 'both',
         count: s.questionCount
       })
     });
@@ -1521,6 +1615,15 @@ function renderSetup() {
           </div>
 
           <div class="setting-group" style="margin-top:20px;margin-bottom:0">
+            <div class="setting-label"><span>Region Focus (Select Either or Both)</span><span>History · Geography · GK</span></div>
+            <div class="chip-row">
+              <button class="chip ${s.region === 'india' || s.region === 'both' ? 'active' : ''}" data-region-toggle="india">🇮🇳 India</button>
+              <button class="chip ${s.region === 'world' || s.region === 'both' ? 'active' : ''}" data-region-toggle="world">🌍 World</button>
+              <button class="chip ${s.region === 'both' ? 'active' : ''}" data-region-set="both">🌐 Both</button>
+            </div>
+          </div>
+
+          <div class="setting-group" style="margin-top:20px;margin-bottom:0">
             <div class="setting-label"><span>Competitive Exam Focus</span><span>Optional filter</span></div>
             <div class="chip-row">
               ${state.meta.examTags.map(tag => `
@@ -1663,6 +1766,32 @@ function renderSetup() {
     render();
   });
 
+  rootEl.querySelectorAll('[data-region-toggle]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-region-toggle');
+      const cur = state.settings.region || 'both';
+      const hasIndia = cur === 'india' || cur === 'both';
+      const hasWorld = cur === 'world' || cur === 'both';
+      let nextIndia = target === 'india' ? !hasIndia : hasIndia;
+      let nextWorld = target === 'world' ? !hasWorld : hasWorld;
+      if (!nextIndia && !nextWorld) {
+        showToast('Keep at least India or World selected.', 'warn');
+        return;
+      }
+      state.settings.region = nextIndia && nextWorld ? 'both' : (nextIndia ? 'india' : 'world');
+      sound.click();
+      render();
+    });
+  });
+
+  rootEl.querySelectorAll('[data-region-set]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.settings.region = btn.getAttribute('data-region-set');
+      sound.click();
+      render();
+    });
+  });
+
   rootEl.querySelectorAll('[data-exam]').forEach(btn => {
     btn.addEventListener('click', () => {
       state.settings.examTag = btn.getAttribute('data-exam');
@@ -1742,6 +1871,7 @@ function createMultiplayerRoom() {
     settings: {
       topics: state.settings.topics,
       examTag: state.settings.examTag,
+      region: state.settings.region || 'both',
       difficulty: state.settings.difficulty,
       questionCount: state.settings.questionCount,
       timePerQuestion: state.settings.timePerQuestion || 20,
@@ -2020,9 +2150,12 @@ function renderQuiz() {
                   ? (state.room.hostId === state.socket?.id ? 'Advancing automatically or skip ahead.' : 'Next question starting shortly…')
                   : (chosen !== null ? 'Answer locked in! Waiting for rivals…' : 'Keys 1–4 or A–D to answer quickly for speed bonus!')}
               </span>
-              ${isReveal && state.room.hostId === state.socket?.id ? `
-                <button class="btn btn-primary btn-sm" id="mp-next">${idx + 1 < total ? 'Next Now →' : 'Show Podium →'}</button>
-              ` : ''}
+              <div style="display:flex;gap:8px;align-items:center">
+                <button class="btn btn-secondary btn-sm" id="mp-sync" title="Resync if round seems stuck">↻ Sync</button>
+                ${isReveal && state.room.hostId === state.socket?.id ? `
+                  <button class="btn btn-primary btn-sm" id="mp-next">${idx + 1 < total ? 'Next Now →' : 'Show Podium →'}</button>
+                ` : ''}
+              </div>
             ` : `
               <span class="muted" style="font-size:0.84rem">
                 ${isReveal ? 'Press Enter or click Next to continue.' : 'Pick an answer to stop the timer immediately and reveal results!'}
@@ -2080,6 +2213,27 @@ function renderQuiz() {
   document.getElementById('solo-finish')?.addEventListener('click', () => finishLocalMatch());
   document.getElementById('bot-next')?.addEventListener('click', () => nextLocalQuestion());
   document.getElementById('mp-next')?.addEventListener('click', () => state.socket?.emit('game:next'));
+  document.getElementById('mp-sync')?.addEventListener('click', () => {
+    sound.click();
+    if (!state.socket?.connected) {
+      state.socket?.connect();
+      showToast('Reconnecting to room…', 'info');
+      return;
+    }
+    state.socket.emit('room:sync', {}, (res) => {
+      if (res && !res.ok) {
+        clearTimers();
+        state.room = null;
+        state.mpQuestion = null;
+        state.mpReveal = null;
+        state.view = 'home';
+        render();
+        showToast(res.error || 'Room expired or closed.', 'error');
+      } else {
+        showToast('Room synced!', 'success');
+      }
+    });
+  });
 
   bindSidebarEvents();
 }

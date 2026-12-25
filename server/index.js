@@ -38,7 +38,9 @@ app.use(express.static(PUBLIC_DIR));
 
 const server = http.createServer(app);
 const io = new Server(server, {
-  cors: { origin: '*' }
+  cors: { origin: '*' },
+  pingInterval: 20000,
+  pingTimeout: 25000
 });
 
 // ---------------- REST API ----------------
@@ -58,9 +60,9 @@ app.get('/api/meta', (_req, res) => {
 });
 
 app.post('/api/questions', (req, res) => {
-  const { topics = [], difficulty = 'mixed', examTag = 'All', count = 10, seed = '' } = req.body || {};
+  const { topics = [], difficulty = 'mixed', examTag = 'All', region = 'both', count = 10, seed = '' } = req.body || {};
   const clampedCount = Math.min(100, Math.max(3, Number(count) || 10));
-  const questions = selectQuestions({ topics, difficulty, examTag, count: clampedCount, seed });
+  const questions = selectQuestions({ topics, difficulty, examTag, region, count: clampedCount, seed });
   res.json({ count: questions.length, questions });
 });
 
@@ -239,11 +241,12 @@ function sanitizeSettings(raw = {}, fallback = {}) {
   const topics = rawTopics && rawTopics.length ? rawTopics : TOPICS.map(t => t.id);
   const diff = ['mixed', 'easy', 'medium', 'hard'].includes(raw.difficulty) ? raw.difficulty : (fallback.difficulty || 'mixed');
   const examTag = EXAM_TAGS.includes(raw.examTag) ? raw.examTag : (fallback.examTag || 'All');
+  const region = ['both', 'india', 'world'].includes(raw.region) ? raw.region : (fallback.region || 'both');
   const questionCount = [5, 10, 15, 20, 30].includes(Number(raw.questionCount)) ? Number(raw.questionCount) : (fallback.questionCount || 10);
   const timePerQuestion = [10, 15, 20, 30, 45].includes(Number(raw.timePerQuestion)) ? Number(raw.timePerQuestion) : (fallback.timePerQuestion || 20);
   const negativeMarking = typeof raw.negativeMarking === 'boolean' ? raw.negativeMarking : Boolean(fallback.negativeMarking);
   const botCount = Math.min(3, Math.max(0, Number(raw.botCount ?? fallback.botCount ?? 0)));
-  return { topics, difficulty: diff, examTag, questionCount, timePerQuestion, negativeMarking, botCount };
+  return { topics, difficulty: diff, examTag, region, questionCount, timePerQuestion, negativeMarking, botCount };
 }
 
 function syncRoomBots(room) {
@@ -410,8 +413,12 @@ function startQuestionRound(room) {
 
   // Round deadline timeout
   room.roundTimer = setTimeout(() => {
-    if (room.phase === 'playing') {
-      revealQuestionRound(room);
+    try {
+      if (room.phase === 'playing') {
+        revealQuestionRound(room);
+      }
+    } catch (err) {
+      console.error('[roundTimer]', err);
     }
   }, room.settings.timePerQuestion * 1000 + 300);
 }
@@ -471,7 +478,7 @@ function processPlayerAnswer(room, player, optionIndex) {
     players: getSortedStandings(room)
   });
 
-  if (room.players.every(p => p.answeredCurrent)) {
+  if (room.players.every(p => p.answeredCurrent || p.disconnected)) {
     revealQuestionRound(room);
   }
 }
@@ -537,12 +544,16 @@ function revealQuestionRound(room) {
   });
 
   room.revealTimer = setTimeout(() => {
-    if (room.phase !== 'reveal') return;
-    if (isLast) {
-      finishRoomGame(room);
-    } else {
-      room.currentIndex += 1;
-      startQuestionRound(room);
+    try {
+      if (room.phase !== 'reveal') return;
+      if (isLast) {
+        finishRoomGame(room);
+      } else {
+        room.currentIndex += 1;
+        startQuestionRound(room);
+      }
+    } catch (err) {
+      console.error('[revealTimer]', err);
     }
   }, isLast ? 4000 : 4800);
 }
@@ -571,7 +582,14 @@ function finishRoomGame(room) {
   });
 }
 
-function removeSocketFromRoom(socket) {
+function clearDisconnectTimer(player) {
+  if (player?.disconnectTimer) {
+    clearTimeout(player.disconnectTimer);
+    player.disconnectTimer = null;
+  }
+}
+
+function removeSocketFromRoom(socket, { immediate = true } = {}) {
   const code = socketToRoom.get(socket.id);
   if (!code) return;
   socketToRoom.delete(socket.id);
@@ -580,17 +598,49 @@ function removeSocketFromRoom(socket) {
   const room = rooms.get(code);
   if (!room) return;
 
-  room.players = room.players.filter(p => p.id !== socket.id);
+  const player = room.players.find(p => p.id === socket.id);
+  if (!player) return;
+
+  // During an active match, keep the player's seat so they can NEVER be kicked mid-game.
+  // Only clean up the room if ALL human players stay disconnected for > 3 minutes.
+  if (!immediate && (room.phase === 'playing' || room.phase === 'reveal')) {
+    player.disconnected = true;
+    clearDisconnectTimer(player);
+    io.to(room.code).emit('room:updated', publicRoomState(room));
+    const allHumansOffline = room.players.filter(p => !p.isBot).every(p => p.disconnected);
+    if (allHumansOffline) {
+      player.disconnectTimer = setTimeout(() => {
+        const activeRoom = rooms.get(code);
+        if (!activeRoom) return;
+        const stillAllOffline = activeRoom.players.filter(p => !p.isBot).every(p => p.disconnected);
+        if (stillAllOffline) {
+          clearRoomTimers(activeRoom);
+          rooms.delete(code);
+        }
+      }, 180000);
+    } else if (room.phase === 'playing' && room.players.every(p => p.answeredCurrent || p.disconnected)) {
+      revealQuestionRound(room);
+    }
+    return;
+  }
+
+  finalizePlayerRemoval(room, socket.id);
+}
+
+function finalizePlayerRemoval(room, socketId) {
+  const target = room.players.find(p => p.id === socketId);
+  clearDisconnectTimer(target);
+  room.players = room.players.filter(p => p.id !== socketId);
   const realHumans = room.players.filter(p => !p.isBot);
 
   if (realHumans.length === 0) {
     clearRoomTimers(room);
-    rooms.delete(code);
+    rooms.delete(room.code);
     return;
   }
 
-  if (room.hostId === socket.id) {
-    const newHost = realHumans[0];
+  if (room.hostId === socketId) {
+    const newHost = realHumans.find(p => !p.disconnected) || realHumans[0];
     room.hostId = newHost.id;
     newHost.isHost = true;
     newHost.ready = true;
@@ -599,7 +649,7 @@ function removeSocketFromRoom(socket) {
 
   io.to(room.code).emit('room:updated', publicRoomState(room));
 
-  if (room.phase === 'playing' && room.players.every(p => p.answeredCurrent)) {
+  if (room.phase === 'playing' && room.players.every(p => p.answeredCurrent || p.disconnected)) {
     revealQuestionRound(room);
   }
 }
@@ -640,6 +690,22 @@ io.on('connection', (socket) => {
     const room = rooms.get(cleanCode);
     if (!room) {
       if (typeof cb === 'function') cb({ ok: false, error: `Room "${cleanCode}" not found. Check the 6-character code.` });
+      return;
+    }
+    const incomingPid = String(profile?.playerId || '');
+    const existingSeat = incomingPid ? room.players.find(p => !p.isBot && p.playerId === incomingPid) : null;
+    if (existingSeat) {
+      const oldId = existingSeat.id;
+      clearDisconnectTimer(existingSeat);
+      existingSeat.id = socket.id;
+      existingSeat.disconnected = false;
+      if (room.hostId === oldId) room.hostId = socket.id;
+      socketToRoom.delete(oldId);
+      socketToRoom.set(socket.id, cleanCode);
+      socket.join(cleanCode);
+      const state = publicRoomState(room);
+      if (typeof cb === 'function') cb({ ok: true, room: state });
+      io.to(cleanCode).emit('room:updated', state);
       return;
     }
     if (room.phase !== 'lobby') {
@@ -700,6 +766,7 @@ io.on('connection', (socket) => {
       topics: room.settings.topics,
       difficulty: room.settings.difficulty,
       examTag: room.settings.examTag,
+      region: room.settings.region,
       count: room.settings.questionCount
     });
 
@@ -790,12 +857,118 @@ io.on('connection', (socket) => {
     io.to(code).emit('room:updated', publicRoomState(room));
   });
 
+  socket.on('room:rejoin', ({ code, playerId } = {}, cb) => {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    const room = rooms.get(cleanCode);
+    if (!room) {
+      if (typeof cb === 'function') cb({ ok: false, error: 'Room expired or closed.' });
+      return;
+    }
+    const existing = room.players.find(p => !p.isBot && p.playerId === String(playerId || ''));
+    if (!existing) {
+      if (typeof cb === 'function') cb({ ok: false, error: 'Player seat not found in room.' });
+      return;
+    }
+
+    const oldSocketId = existing.id;
+    clearDisconnectTimer(existing);
+    existing.id = socket.id;
+    existing.disconnected = false;
+    if (room.hostId === oldSocketId) {
+      room.hostId = socket.id;
+    }
+    // Update history answersByPlayer IDs so final review maps to the new socket.id
+    for (const item of room.history) {
+      for (const ans of item.answersByPlayer || []) {
+        if (ans.id === oldSocketId) ans.id = socket.id;
+      }
+    }
+
+    socketToRoom.delete(oldSocketId);
+    socketToRoom.set(socket.id, cleanCode);
+    socket.join(cleanCode);
+
+    const elapsedSec = room.questionStartedAt ? (Date.now() - room.questionStartedAt) / 1000 : 0;
+    const remainingSec = Math.max(1, Math.round((room.settings.timePerQuestion - elapsedSec) * 10) / 10);
+    const q = room.questions[room.currentIndex];
+
+    if (typeof cb === 'function') {
+      cb({
+        ok: true,
+        phase: room.phase,
+        room: publicRoomState(room),
+        questionIndex: room.currentIndex,
+        totalQuestions: room.questions.length,
+        timePerQuestion: remainingSec,
+        question: q ? publicQuestion(q) : null,
+        selectedOption: existing.answeredCurrent ? existing.lastAnswer : null,
+        reveal: room.phase === 'reveal' && q ? {
+          correctIndex: q.answer,
+          explanation: q.explanation,
+          isLast: room.currentIndex + 1 >= room.questions.length
+        } : null
+      });
+    }
+    io.to(cleanCode).emit('room:updated', publicRoomState(room));
+  });
+
+  socket.on('room:sync', (_payload, cb) => {
+    const code = socketToRoom.get(socket.id);
+    const room = rooms.get(code);
+    if (!room) {
+      if (typeof cb === 'function') cb({ ok: false, error: 'Room expired or closed.' });
+      return;
+    }
+    const player = room.players.find(p => p.id === socket.id);
+    const q = room.questions[room.currentIndex];
+    const elapsedSec = room.questionStartedAt ? (Date.now() - room.questionStartedAt) / 1000 : 0;
+    const remainingSec = Math.max(0.5, Math.round((room.settings.timePerQuestion - elapsedSec) * 10) / 10);
+
+    if (room.phase === 'playing' && q) {
+      socket.emit('game:question', {
+        room: publicRoomState(room),
+        questionIndex: room.currentIndex,
+        totalQuestions: room.questions.length,
+        timePerQuestion: remainingSec,
+        question: publicQuestion(q)
+      });
+    } else if (room.phase === 'reveal' && q) {
+      socket.emit('game:reveal', {
+        correctIndex: q.answer,
+        explanation: q.explanation,
+        isLast: room.currentIndex + 1 >= room.questions.length,
+        botBanter: null,
+        room: publicRoomState(room),
+        autoNextMs: 4000
+      });
+    } else if (room.phase === 'finished') {
+      socket.emit('game:finished', {
+        room: publicRoomState(room),
+        standings: getSortedStandings(room),
+        review: room.history.map(item => ({
+          id: item.question.id,
+          topic: item.question.topic,
+          subtopic: item.question.subtopic,
+          examTag: item.question.examTag,
+          difficulty: item.question.difficulty,
+          question: item.question.question,
+          code: item.question.code || null,
+          options: item.question.options,
+          answer: item.question.answer,
+          explanation: item.question.explanation,
+          answersByPlayer: item.answersByPlayer
+        }))
+      });
+    }
+    if (typeof cb === 'function') cb({ ok: true, phase: room.phase, selectedOption: player?.answeredCurrent ? player.lastAnswer : null });
+  });
+
   socket.on('room:leave', () => {
-    removeSocketFromRoom(socket);
+    removeSocketFromRoom(socket, { immediate: true });
   });
 
   socket.on('disconnect', () => {
-    removeSocketFromRoom(socket);
+    removeSocketFromRoom(socket, { immediate: false });
   });
 });
 

@@ -138,10 +138,47 @@ function matchesExamTag(candidateTag, wantTag) {
   return candidateTag === wantTag;
 }
 
+const INDIA_SUBTOPICS = new Set([
+  'Indian History',
+  'Indian Freedom Struggle',
+  'Indian Geography',
+  'Indian Polity',
+  'Indian Economy'
+]);
+
+const WORLD_SUBTOPICS = new Set([
+  'Ancient World',
+  'Medieval World',
+  'Modern World',
+  'World History',
+  'World Geography',
+  'World GK',
+  'Global Facts',
+  'International Law',
+  'International Relations'
+]);
+
+const INDIA_TEXT_RE = /\b(india|indian|indus|maurya|gupta|mughal|maratha|chola|vijayanagara|delhi|mumbai|kolkata|chennai|bengaluru|bangalore|karnataka|kerala|tamil|telugu|andhra|maharashtra|gujarat|rajasthan|punjab|bengal|assam|odisha|bihar|uttar pradesh|himalaya|ganga|godavari|kaveri|narmada|krishna|yamuna|brahmaputra|lok sabha|rajya sabha|rbi|sebi|niti aayog|isro|bharat|swaraj|satyagraha|gandhi|nehru|ambedkar|patel|ashoka|akbar|shivaji|harappa|mohenjo|vedic|upanishad|constituent assembly|upsc|kpsc|tspsc|appsc)\b/i;
+
+function matchesRegion(qText, subtopic, region = 'both') {
+  if (!region || region === 'both') return true;
+  if (region === 'india') {
+    if (INDIA_SUBTOPICS.has(subtopic)) return true;
+    return INDIA_TEXT_RE.test(qText || '');
+  }
+  if (region === 'world') {
+    if (WORLD_SUBTOPICS.has(subtopic)) return true;
+    if (INDIA_SUBTOPICS.has(subtopic)) return false;
+    return !INDIA_TEXT_RE.test(qText || '');
+  }
+  return true;
+}
+
 // Fast partial Fisher-Yates sample of k items from an array without copying the whole array
-function sampleRefs(topicIds, { examTag = 'All', difficulty = 'mixed' } = {}, limit = 60, rng = Math.random) {
+function sampleRefs(topicIds, { examTag = 'All', difficulty = 'mixed', region = 'both' } = {}, limit = 60, rng = Math.random) {
   const wantExam = examTag && examTag !== 'All';
   const wantDiff = difficulty && difficulty !== 'mixed';
+  const wantRegion = region && region !== 'both';
   const exact = [];
   const fallback = [];
 
@@ -172,29 +209,32 @@ function sampleRefs(topicIds, { examTag = 'All', difficulty = 'mixed' } = {}, li
     for (const q of core) {
       const mExam = matchesExamTag(q.examTag, wantExam ? examTag : 'All');
       const mDiff = !wantDiff || q.difficulty === difficulty;
-      if (mExam && mDiff) exact.push({ kind: 'core', q });
-      else if (mExam || mDiff) fallback.push({ kind: 'core', q });
+      const mReg = matchesRegion(`${q.question} ${q.explanation || ''}`, q.subtopic, region);
+      if (mExam && mDiff && mReg) exact.push({ kind: 'core', q });
+      else if (mReg && (mExam || mDiff)) fallback.push({ kind: 'core', q });
     }
 
     // If strict filter, scan indices of this topic to ensure we don't miss matches in smaller buckets
-    if ((wantExam || wantDiff) && bankIdx.length < 25000) {
+    if ((wantExam || wantDiff || wantRegion) && bankIdx.length < 25000) {
       for (let k = 0; k < bankIdx.length; k++) {
         const bi = bankIdx[k];
         const r = BANK_ROWS[bi];
         const mExam = matchesExamTag(BANK_EXAMS[r[2]], wantExam ? examTag : 'All');
         const mDiff = !wantDiff || BANK_DIFFS[r[3]] === difficulty;
-        if (mExam && mDiff) exact.push({ kind: 'bank', i: bi });
+        const mReg = matchesRegion(r[5], BANK_SUBTOPICS[r[1]], region);
+        if (mExam && mDiff && mReg) exact.push({ kind: 'bank', i: bi });
       }
     } else {
       // Fast random sampling directly from bucket
-      const probeCount = wantExam || wantDiff ? Math.min(bankIdx.length, perTopic * 8) : Math.min(bankIdx.length, perTopic);
+      const probeCount = wantExam || wantDiff || wantRegion ? Math.min(bankIdx.length, perTopic * 12) : Math.min(bankIdx.length, perTopic);
       const chosen = pickRandomIndices(bankIdx, probeCount);
       for (const bi of chosen) {
         const r = BANK_ROWS[bi];
         const mExam = matchesExamTag(BANK_EXAMS[r[2]], wantExam ? examTag : 'All');
         const mDiff = !wantDiff || BANK_DIFFS[r[3]] === difficulty;
-        if (mExam && mDiff) exact.push({ kind: 'bank', i: bi });
-        else fallback.push({ kind: 'bank', i: bi });
+        const mReg = matchesRegion(r[5], BANK_SUBTOPICS[r[1]], region);
+        if (mExam && mDiff && mReg) exact.push({ kind: 'bank', i: bi });
+        else if (mReg) fallback.push({ kind: 'bank', i: bi });
       }
     }
   }
@@ -204,13 +244,14 @@ function sampleRefs(topicIds, { examTag = 'All', difficulty = 'mixed' } = {}, li
 }
 
 /**
- * Selects a balanced set of questions matching multi-topic, difficulty, exam, and optional deterministic seed.
+ * Selects a balanced set of questions matching multi-topic, difficulty, exam, region, and optional deterministic seed.
  * Uses compact tuple index sampling so selection runs in ~1ms even across 105,000+ questions.
  */
 export function selectQuestions({
   topics = [],
   difficulty = 'mixed',
   examTag = 'All',
+  region = 'both',
   count = 10,
   seed = ''
 } = {}) {
@@ -222,7 +263,7 @@ export function selectQuestions({
 
   if (activeTopics.length > 1) {
     const buckets = activeTopics
-      .map(id => sampleRefs([id], { examTag, difficulty }, Math.ceil(count / activeTopics.length) + 4, rng))
+      .map(id => sampleRefs([id], { examTag, difficulty, region }, Math.ceil(count / activeTopics.length) + 4, rng))
       .filter(b => b.length > 0);
     const chosen = [];
     let round = 0;
@@ -236,6 +277,6 @@ export function selectQuestions({
     return shuffle(chosen, rng).map(ref => (ref.kind === 'core' ? ref.q : hydrateBankRow(ref.i)));
   }
 
-  const refs = sampleRefs(activeTopics, { examTag, difficulty }, count, rng);
+  const refs = sampleRefs(activeTopics, { examTag, difficulty, region }, count, rng);
   return refs.slice(0, Math.min(count, refs.length)).map(ref => (ref.kind === 'core' ? ref.q : hydrateBankRow(ref.i)));
 }
