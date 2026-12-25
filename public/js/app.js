@@ -3425,7 +3425,16 @@ function renderFooter() {
   if (!footerEl) return;
   const total = state.meta?.totalQuestions;
   footerEl.innerHTML = `
-    <div><strong>RankRush</strong> • ${total ? `${total.toLocaleString()} verified` : '100,000+ verified'} competitive exam questions across 6 topics</div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <div><strong>RankRush</strong> • ${total ? `${total.toLocaleString()} verified` : '100,000+ verified'} competitive exam questions across 6 topics</div>
+      <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:0.8rem">
+        <a href="/guides.html" style="color:var(--text-muted);text-decoration:none">Exam Guides</a>
+        <a href="/about.html" style="color:var(--text-muted);text-decoration:none">About</a>
+        <a href="/contact.html" style="color:var(--text-muted);text-decoration:none">Contact</a>
+        <a href="/privacy.html" style="color:var(--text-muted);text-decoration:none">Privacy Policy</a>
+        <a href="/terms.html" style="color:var(--text-muted);text-decoration:none">Terms</a>
+      </div>
+    </div>
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <button class="btn btn-ghost btn-sm" id="footer-feedback">💡 Feedback</button>
       <button class="btn btn-cyan btn-sm" id="footer-advertise">📢 Advertise / Promote</button>
@@ -3433,6 +3442,29 @@ function renderFooter() {
   `;
   document.getElementById('footer-feedback')?.addEventListener('click', () => openFeedbackModal('feedback'));
   document.getElementById('footer-advertise')?.addEventListener('click', () => openFeedbackModal('advertise'));
+}
+
+function maybeShowCookieNotice() {
+  try {
+    if (localStorage.getItem('rankrush_cookie_ack') === '1') return;
+    if (document.getElementById('rr-cookie-banner')) return;
+    const bar = document.createElement('div');
+    bar.id = 'rr-cookie-banner';
+    bar.className = 'cookie-banner';
+    bar.setAttribute('role', 'region');
+    bar.setAttribute('aria-label', 'Cookie and advertising notice');
+    bar.innerHTML = `
+      <span>We use local storage and third-party cookies (including Google AdSense) to save your progress and keep RankRush free. See our <a href="/privacy.html">Privacy Policy</a>.</span>
+      <button class="btn btn-primary btn-sm" id="rr-cookie-ok">Got it</button>
+    `;
+    document.body.appendChild(bar);
+    document.getElementById('rr-cookie-ok')?.addEventListener('click', () => {
+      localStorage.setItem('rankrush_cookie_ack', '1');
+      bar.remove();
+    });
+  } catch {
+    // ignore storage errors
+  }
 }
 
 let lastRenderedView = null;
@@ -3463,6 +3495,7 @@ async function init() {
     // Register player on leaderboard quietly if they have played before
     if (state.profile.matchesPlayed > 0) syncStatsToServer();
     render();
+    maybeShowCookieNotice();
     // Offer account creation / sign-in cleanly for brand-new unauthenticated users
     if (!state.auth && !localStorage.getItem('rankrush_guest_ok')) {
       openAuthModal('register', true);
