@@ -77,7 +77,7 @@ app.get('/api/leaderboard', async (req, res) => {
     res.json({ sort, filters, leaderboard });
   } catch (err) {
     console.error('[leaderboard]', err.message);
-    res.status(500).json({ error: 'Database error loading leaderboard.' });
+    res.status(500).json({ error: 'Database error loading leaderboard.', detail: String(err?.message || '').slice(0, 180) });
   }
 });
 
@@ -91,7 +91,7 @@ app.post('/api/leaderboard/submit', async (req, res) => {
     res.json({ ok: true, entry: saved, leaderboard });
   } catch (err) {
     console.error('[leaderboard/submit]', err.message);
-    res.status(500).json({ error: 'Database error saving stats.' });
+    res.status(500).json({ error: 'Database error saving stats.', detail: String(err?.message || '').slice(0, 180) });
   }
 });
 
@@ -103,7 +103,7 @@ app.post('/api/auth/register', async (req, res) => {
     res.status(201).json(result);
   } catch (err) {
     console.error('[auth/register]', err.message);
-    res.status(500).json({ ok: false, error: 'Database error creating account. Please try again.' });
+    res.status(500).json({ ok: false, error: `Database error: ${String(err?.message || 'unknown').slice(0, 180)}` });
   }
 });
 
@@ -114,7 +114,7 @@ app.post('/api/auth/login', async (req, res) => {
     res.json(result);
   } catch (err) {
     console.error('[auth/login]', err.message);
-    res.status(500).json({ ok: false, error: 'Database error signing in. Please try again.' });
+    res.status(500).json({ ok: false, error: `Database error: ${String(err?.message || 'unknown').slice(0, 180)}` });
   }
 });
 

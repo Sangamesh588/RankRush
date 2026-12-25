@@ -11,9 +11,18 @@ const LEGACY_STORE_PATH = path.join(__dirname, 'data', 'store.json');
 const SEED_ENTRIES = [];
 
 // Durable Upstash Redis REST configuration (supports both Upstash and legacy Vercel KV env names)
+function stripQuotes(v) {
+  return String(v || '').trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
 function getRedisConfig() {
-  const url = String(process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').trim().replace(/\/+$/, '');
-  const token = String(process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '').trim();
+  let url = stripQuotes(process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL).replace(/\/+$/, '');
+  const token = stripQuotes(process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN);
+  if (url && !/^https?:\/\//i.test(url)) {
+    // Handle pasted bare hostnames or redis:// URLs safely
+    const hostMatch = url.match(/@([^/:?]+)/);
+    url = hostMatch ? `https://${hostMatch[1]}` : `https://${url.replace(/^rediss?:\/\//i, '')}`;
+  }
   return url && token ? { url, token } : null;
 }
 
