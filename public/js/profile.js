@@ -142,6 +142,28 @@ export function recomputeDayStreak(profile) {
   profile.longestDayStreak = Math.max(profile.longestDayStreak || 0, profile.currentDayStreak);
 }
 
+/**
+ * Counts today's login check-in toward the daily streak (starts at Day 01 on first login).
+ * Returns whether the celebratory streak popup should be shown today.
+ */
+export function markDailyLoginStreak(profile) {
+  const tKey = todayKey();
+  profile.dailyLog = profile.dailyLog || {};
+  if ((profile.dailyLog[tKey] || 0) < 1) {
+    profile.dailyLog[tKey] = 1;
+  }
+  profile.lastActiveDate = tKey;
+  recomputeDayStreak(profile);
+  const showPopup = profile.lastStreakPopupDate !== tKey;
+  profile.lastStreakPopupDate = tKey;
+  saveProfile(profile);
+  return {
+    showPopup,
+    streak: Math.max(1, profile.currentDayStreak || 1),
+    longest: Math.max(1, profile.longestDayStreak || 1)
+  };
+}
+
 export function getLevelInfo(xp = 0) {
   const perLevel = 250;
   const level = Math.floor(xp / perLevel) + 1;

@@ -8,56 +8,7 @@ const DATA_DIR = process.env.VERCEL ? '/tmp' : path.join(__dirname, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'rankrush-store.json');
 const LEGACY_STORE_PATH = path.join(__dirname, 'data', 'store.json');
 
-const SEED_ENTRIES = [
-  {
-    playerId: 'bot-kronos',
-    nickname: 'KronosX',
-    avatar: '⚡',
-    title: 'Grandmaster Bot',
-    titleColor: '#dc2626',
-    isBot: true,
-    rating: 1640,
-    xp: 4820,
-    totalCorrect: 132,
-    totalAnswered: 150,
-    wins: 18,
-    matchesPlayed: 22,
-    bestCombo: 14,
-    dayStreak: 21
-  },
-  {
-    playerId: 'bot-vortex',
-    nickname: 'VortexAI',
-    avatar: '🧠',
-    title: 'Exam Scholar',
-    titleColor: '#d97706',
-    isBot: true,
-    rating: 1380,
-    xp: 3150,
-    totalCorrect: 96,
-    totalAnswered: 130,
-    wins: 10,
-    matchesPlayed: 18,
-    bestCombo: 9,
-    dayStreak: 12
-  },
-  {
-    playerId: 'bot-nova',
-    nickname: 'ByteNova',
-    avatar: '🤖',
-    title: 'Speed Rookie',
-    titleColor: '#0f766e',
-    isBot: true,
-    rating: 1090,
-    xp: 1640,
-    totalCorrect: 56,
-    totalAnswered: 100,
-    wins: 4,
-    matchesPlayed: 14,
-    bestCombo: 5,
-    dayStreak: 5
-  }
-];
+const SEED_ENTRIES = [];
 
 function emptyStore() {
   return {
@@ -295,7 +246,7 @@ export function getLeaderboard(sortBy = 'rating', { exam = '', state = '', colle
   const cleanState = String(state || '').trim().toLowerCase();
   const cleanCollege = String(college || '').trim().toLowerCase();
 
-  let players = [...cache.players];
+  let players = cache.players.filter(p => !p.isBot);
   if (cleanExam && cleanExam !== 'all') {
     players = players.filter(p => String(p.targetExam || '').toLowerCase() === cleanExam);
   }
@@ -326,6 +277,7 @@ export function getLeaderboardFilters() {
   const states = new Set();
   const colleges = new Set();
   for (const p of cache.players) {
+    if (p.isBot) continue;
     if (p.targetExam) exams.add(p.targetExam);
     if (p.stateRegion) states.add(p.stateRegion);
     if (p.college) colleges.add(p.college);

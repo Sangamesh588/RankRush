@@ -14,7 +14,8 @@ import {
   recordMatchResult,
   getLastNDays,
   createDefaultProfile,
-  recomputeDayStreak
+  recomputeDayStreak,
+  markDailyLoginStreak
 } from './profile.js';
 
 import {
@@ -2681,7 +2682,11 @@ function renderLeaderboard() {
         ${state.lbLoading ? `
           <div class="loading-screen" style="min-height:180px"><div class="spinner"></div></div>
         ` : rows.length === 0 ? `
-          <div style="text-align:center;padding:34px 16px" class="muted">No players match these filters yet. Set your Exam, State &amp; College in your Profile to appear here!</div>
+          <div style="text-align:center;padding:42px 16px" class="muted">
+            <div style="font-size:2rem;margin-bottom:8px">🏆</div>
+            <strong style="color:var(--text);display:block;font-size:1.02rem;margin-bottom:4px">No players ranked yet!</strong>
+            Sign in and play your first quiz or mock test to claim <strong>#1 on the All-India Leaderboard</strong>.
+          </div>
         ` : `
           <div class="table-wrap">
             <table class="lb-table">
@@ -3214,12 +3219,12 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
         state.auth = { uniqueId: data.user.uniqueId, token: data.token };
         saveAuth(state.auth);
         state.profile = { ...createDefaultProfile(), ...data.user.profile };
-        recomputeDayStreak(state.profile);
-        saveProfile(state.profile);
+        const stInfo = markDailyLoginStreak(state.profile);
+        syncStatsToServer();
         close();
         sound.correct(2);
-        showToast(`Account created! Welcome, @${data.user.uniqueId}`, 'success');
         render();
+        openStreakPopup(stInfo.streak, stInfo.longest, true);
       } catch {
         errorMsg = 'Server unreachable. Please try again.';
         draw();
@@ -3245,12 +3250,16 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
         state.auth = { uniqueId: data.user.uniqueId, token: data.token };
         saveAuth(state.auth);
         state.profile = { ...createDefaultProfile(), ...data.user.profile };
-        recomputeDayStreak(state.profile);
-        saveProfile(state.profile);
+        const stInfo = markDailyLoginStreak(state.profile);
+        syncStatsToServer();
         close();
         sound.correct(2);
-        showToast(`Welcome back, ${state.profile.nickname} (@${data.user.uniqueId})!`, 'success');
         render();
+        if (stInfo.showPopup) {
+          openStreakPopup(stInfo.streak, stInfo.longest, false);
+        } else {
+          showToast(`Welcome back, ${state.profile.nickname} (@${data.user.uniqueId})!`, 'success');
+        }
       } catch {
         errorMsg = 'Server unreachable. Please try again.';
         draw();
@@ -3487,17 +3496,65 @@ function render() {
   }
 }
 
+function openStreakPopup(streak = 1, longest = 1, isNewAccount = false) {
+  const dayLabel = String(streak).padStart(2, '0');
+  const filledCount = ((streak - 1) % 7) + 1;
+  modalEl.innerHTML = `
+    <div class="modal-backdrop" id="streak-backdrop">
+      <div class="modal-card streak-modal" role="dialog" aria-modal="true" aria-label="Daily Streak">
+        <div class="streak-flame">🔥</div>
+        <div class="eyebrow-streak">${isNewAccount ? 'STREAK STARTED' : 'DAILY CHECK-IN'}</div>
+        <div class="streak-day-num">DAY ${dayLabel}</div>
+        <h2 style="margin:6px 0 8px;font-size:1.3rem">${streak === 1 ? 'Your Streak Begins Today!' : `${streak}-Day Streak Going Strong!`}</h2>
+        <p class="muted" style="font-size:0.9rem;margin:0 0 18px">
+          Welcome, <strong>${escapeHtml(state.profile.nickname)}</strong>! Log in and practice daily to keep your flame alive. Longest streak: <strong>${longest}d</strong>.
+        </p>
+        <div class="streak-week-row">
+          ${[1, 2, 3, 4, 5, 6, 7].map(d => `
+            <div class="streak-dot ${d <= filledCount ? 'lit' : ''}">
+              <span>${d <= filledCount ? '🔥' : d}</span>
+              <small>D${d}</small>
+            </div>
+          `).join('')}
+        </div>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:22px">
+          <button class="btn btn-primary btn-lg" id="streak-go-btn">Start Today's Prep →</button>
+          <button class="btn btn-secondary" id="streak-close-btn">Close</button>
+        </div>
+      </div>
+    </div>
+  `;
+  burstConfetti();
+  const close = () => { modalEl.innerHTML = ''; };
+  document.getElementById('streak-close-btn')?.addEventListener('click', close);
+  document.getElementById('streak-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'streak-backdrop') close();
+  });
+  document.getElementById('streak-go-btn')?.addEventListener('click', () => {
+    close();
+    sound.click();
+    state.view = 'coach';
+    render();
+  });
+}
+
 // ---------------- BOOT ----------------
 async function init() {
   try {
     const res = await fetch('/api/meta');
     state.meta = await res.json();
-    // Register player on leaderboard quietly if they have played before
-    if (state.profile.matchesPlayed > 0) syncStatsToServer();
+    let bootStreak = null;
+    if (state.auth?.uniqueId) {
+      bootStreak = markDailyLoginStreak(state.profile);
+      syncStatsToServer();
+    } else if (state.profile.matchesPlayed > 0) {
+      syncStatsToServer();
+    }
     render();
     maybeShowCookieNotice();
-    // Offer account creation / sign-in cleanly for brand-new unauthenticated users
-    if (!state.auth && !localStorage.getItem('rankrush_guest_ok')) {
+    if (bootStreak?.showPopup) {
+      openStreakPopup(bootStreak.streak, bootStreak.longest, false);
+    } else if (!state.auth && !localStorage.getItem('rankrush_guest_ok')) {
       openAuthModal('register', true);
     }
   } catch (err) {
