@@ -104,6 +104,8 @@ let installBannerDismissed = sessionStorage.getItem('rankrush_install_dismissed'
 function isAppInstalled() {
   return window.matchMedia('(display-mode: standalone)').matches
     || window.navigator.standalone === true
+    || /RankRushAPK/i.test(navigator.userAgent || '')
+    || window.location.search.includes('app=1')
     || localStorage.getItem('rankrush_pwa_installed') === '1';
 }
 
@@ -3236,12 +3238,23 @@ function openProfileModal() {
         </div>
 
         ${state.auth ? `
-          <div class="toggle-row" style="margin-bottom:16px">
-            <div>
-              <strong>Your Unique User ID</strong>
-              <small>Use this User ID + your password to sign in anytime</small>
+          <div class="cred-reveal-box" style="margin-bottom:16px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px">
+              <div>
+                <strong style="font-size:0.9rem">Your Login Credentials</strong>
+                <div class="muted" style="font-size:0.76rem">Hidden for privacy — tap Show to view</div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="prof-toggle-creds">👁 Show</button>
             </div>
-            <button class="uid-pill" id="prof-copy-uid" title="Click to copy User ID">@${escapeHtml(state.auth.uniqueId)} ${icon('copy')}</button>
+            <div class="cred-row">
+              <span class="cred-lbl">Username:</span>
+              <code class="cred-val" id="prof-cred-uid">••••••••</code>
+              <button type="button" class="uid-pill" id="prof-copy-uid" title="Click to copy User ID">${icon('copy')} Copy</button>
+            </div>
+            <div class="cred-row" style="margin-top:6px">
+              <span class="cred-lbl">Password:</span>
+              <code class="cred-val" id="prof-cred-pass">${state.auth.savedPassword ? '••••••••' : 'Sign in again to save'}</code>
+            </div>
           </div>
         ` : `
           <div class="warning-box" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
@@ -3350,6 +3363,21 @@ function openProfileModal() {
     render();
   });
 
+  let credsVisible = false;
+  document.getElementById('prof-toggle-creds')?.addEventListener('click', () => {
+    credsVisible = !credsVisible;
+    const uidEl = document.getElementById('prof-cred-uid');
+    const passEl = document.getElementById('prof-cred-pass');
+    const btn = document.getElementById('prof-toggle-creds');
+    if (uidEl) uidEl.textContent = credsVisible ? state.auth.uniqueId : '••••••••';
+    if (passEl) {
+      passEl.textContent = state.auth.savedPassword
+        ? (credsVisible ? state.auth.savedPassword : '••••••••')
+        : 'Sign in again to save';
+    }
+    if (btn) btn.textContent = credsVisible ? '🙈 Hide' : '👁 Show';
+  });
+
   document.getElementById('prof-copy-uid')?.addEventListener('click', () => {
     if (state.auth?.uniqueId) copyText(state.auth.uniqueId, `Unique ID ${state.auth.uniqueId} copied!`);
   });
@@ -3439,11 +3467,17 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
             </div>
             <div class="setting-group">
               <div class="setting-label"><span>Password (min 4 chars)</span></div>
-              <input class="input" id="reg-pass" type="password" minlength="4" autocomplete="new-password" placeholder="Create a password" />
+              <div class="pass-input-wrap">
+                <input class="input" id="reg-pass" type="password" minlength="4" autocomplete="new-password" placeholder="Create a password" />
+                <button type="button" class="pass-eye-btn" data-toggle-pass="reg-pass" aria-label="Show password">👁</button>
+              </div>
             </div>
             <div class="setting-group">
               <div class="setting-label"><span>Confirm Password</span></div>
-              <input class="input" id="reg-pass2" type="password" minlength="4" autocomplete="new-password" placeholder="Re-enter your password" />
+              <div class="pass-input-wrap">
+                <input class="input" id="reg-pass2" type="password" minlength="4" autocomplete="new-password" placeholder="Re-enter your password" />
+                <button type="button" class="pass-eye-btn" data-toggle-pass="reg-pass2" aria-label="Show confirm password">👁</button>
+              </div>
             </div>
             <button class="btn btn-primary btn-lg" id="btn-do-register" style="width:100%">Create Account</button>
           ` : `
@@ -3453,7 +3487,10 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
             </div>
             <div class="setting-group">
               <div class="setting-label"><span>Password</span></div>
-              <input class="input" id="login-pass" type="password" autocomplete="current-password" placeholder="Enter your password" />
+              <div class="pass-input-wrap">
+                <input class="input" id="login-pass" type="password" autocomplete="current-password" placeholder="Enter your password" />
+                <button type="button" class="pass-eye-btn" data-toggle-pass="login-pass" aria-label="Show password">👁</button>
+              </div>
             </div>
             <button class="btn btn-primary btn-lg" id="btn-do-login" style="width:100%">Sign In</button>
           `}
@@ -3474,6 +3511,16 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
     });
     document.getElementById('tab-register')?.addEventListener('click', () => { tab = 'register'; errorMsg = ''; draw(); });
     document.getElementById('tab-login')?.addEventListener('click', () => { tab = 'login'; errorMsg = ''; draw(); });
+    modalEl.querySelectorAll('[data-toggle-pass]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const inp = document.getElementById(btn.getAttribute('data-toggle-pass'));
+        if (!inp) return;
+        const show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        btn.textContent = show ? '🙈' : '👁';
+      });
+    });
+
     modalEl.querySelectorAll('[data-reg-av]').forEach(btn => {
       btn.addEventListener('click', () => {
         pickedAvatar = btn.getAttribute('data-reg-av');
@@ -3521,7 +3568,7 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
           draw();
           return;
         }
-        state.auth = { uniqueId: data.user.uniqueId, token: data.token };
+        state.auth = { uniqueId: data.user.uniqueId, token: data.token, savedPassword: password };
         saveAuth(state.auth);
         state.profile = { ...createDefaultProfile(), ...data.user.profile };
         const stInfo = markDailyLoginStreak(state.profile);
@@ -3552,7 +3599,7 @@ function openAuthModal(initialTab = 'register', canDismiss = true) {
           draw();
           return;
         }
-        state.auth = { uniqueId: data.user.uniqueId, token: data.token };
+        state.auth = { uniqueId: data.user.uniqueId, token: data.token, savedPassword: password };
         saveAuth(state.auth);
         state.profile = { ...createDefaultProfile(), ...data.user.profile };
         const stInfo = markDailyLoginStreak(state.profile);
