@@ -15,7 +15,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 public class MainActivity extends Activity {
-    private static final String APP_URL = "https://rankrush-swy1.onrender.com/";
+    private static final String APP_URL = "https://rankrush-psi.vercel.app/";
     private WebView webView;
 
     @Override
@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String host = uri.getHost();
-                if (host != null && (host.equals("rankrush-swy1.onrender.com") || host.endsWith(".onrender.com"))) {
+                if (host != null && (host.equals("rankrush-psi.vercel.app") || host.endsWith(".rankrush-psi.vercel.app") || host.equals("rankrush-swy1.onrender.com"))) {
                     return false;
                 }
                 try {

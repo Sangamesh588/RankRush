@@ -370,14 +370,17 @@ function ensureSocket() {
     showToast('Multiplayer server connection unavailable.', 'error');
     return null;
   }
-  const socket = window.io({
+  const RENDER_BACKEND_URL = 'https://rankrush-swy1.onrender.com';
+  const socketTarget = window.location.hostname.endsWith('.vercel.app') ? RENDER_BACKEND_URL : undefined;
+  const socketOpts = {
     transports: ['websocket', 'polling'],
     reconnection: true,
     reconnectionAttempts: Infinity,
     reconnectionDelay: 800,
     reconnectionDelayMax: 4000,
     timeout: 20000
-  });
+  };
+  const socket = socketTarget ? window.io(socketTarget, socketOpts) : window.io(socketOpts);
   state.socket = socket;
 
   function setConnectionIssue(issue) {

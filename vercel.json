@@ -4,11 +4,11 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "/api/index.js"
+      "destination": "https://rankrush-swy1.onrender.com/api/$1"
     },
     {
       "source": "/socket.io/(.*)",
-      "destination": "/api/index.js"
+      "destination": "https://rankrush-swy1.onrender.com/socket.io/$1"
     }
   ],
   "headers": [
