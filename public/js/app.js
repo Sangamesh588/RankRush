@@ -108,9 +108,7 @@ function isAppInstalled() {
 }
 
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
-  });
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 
 window.addEventListener('beforeinstallprompt', (e) => {
@@ -134,6 +132,7 @@ function openInstallHelpModal() {
   const ua = navigator.userAgent || '';
   const isIOS = /iPhone|iPad|iPod/i.test(ua);
   const isAndroid = /Android/i.test(ua);
+  const isInAppBrowser = /FBAN|FBAV|Instagram|WhatsApp|Line\/|MicroMessenger|Snapchat|; wv\)/i.test(ua);
   modalEl.innerHTML = `
     <div class="modal-backdrop" id="install-backdrop">
       <div class="modal-card install-modal" role="dialog" aria-modal="true" aria-label="Install RankRush App">
@@ -142,11 +141,16 @@ function openInstallHelpModal() {
             <img src="/icons/icon-192.png" alt="RankRush" width="42" height="42" style="border-radius:10px;border:1px solid var(--border)" />
             <div>
               <h2 style="margin:0;font-size:1.18rem">Install RankRush App</h2>
-              <div class="muted" style="font-size:0.8rem">Fast full-screen experience on your home screen</div>
+              <div class="muted" style="font-size:0.8rem">Full-screen app on your home screen</div>
             </div>
           </div>
           <button class="icon-btn" id="install-close-x" aria-label="Close">✕</button>
         </div>
+        ${isInAppBrowser ? `
+          <div class="warning-box" style="margin-bottom:12px">
+            <strong>In-app browser detected:</strong> Tap the <strong>⋮</strong> menu and choose <strong>"Open in Chrome"</strong> (or Safari) first — in-app browsers cannot install apps directly.
+          </div>
+        ` : ''}
         ${isIOS ? `
           <div class="install-steps">
             <div class="install-step"><span>1</span><div>Tap the <strong>Share</strong> button <strong>(⬆️)</strong> in Safari's bottom bar.</div></div>
@@ -154,8 +158,8 @@ function openInstallHelpModal() {
           </div>
         ` : isAndroid ? `
           <div class="install-steps">
-            <div class="install-step"><span>1</span><div>Tap the browser menu <strong>(⋮)</strong> in the top-right corner of Chrome / Edge / Samsung Internet.</div></div>
-            <div class="install-step"><span>2</span><div>Tap <strong>"Install app"</strong> or <strong>"Add to Home screen"</strong> and confirm <strong>Install</strong>.</div></div>
+            <div class="install-step"><span>1</span><div>Open this site in <strong>Google Chrome</strong> using <strong>HTTPS</strong> (refresh once if this is your first visit).</div></div>
+            <div class="install-step"><span>2</span><div>Tap Chrome's <strong>(⋮)</strong> menu → tap <strong>"Install app"</strong> (or <strong>"Add to Home screen" → "Install"</strong>).</div></div>
           </div>
         ` : `
           <div class="install-steps">
