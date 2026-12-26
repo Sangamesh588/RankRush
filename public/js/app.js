@@ -194,27 +194,24 @@ function openInstallHelpModal() {
   });
 }
 
+function downloadAndroidApk() {
+  const link = document.createElement('a');
+  link.href = '/downloads/RankRush.apk';
+  link.download = 'RankRush.apk';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  showToast('Downloading RankRush.apk… Open it from your Downloads to install!', 'success');
+}
+
 async function triggerInstallApp() {
   sound.click();
-  const promptEvt = deferredInstallPrompt || window.__rrDeferredPrompt;
-  if (promptEvt) {
-    try {
-      promptEvt.prompt();
-      const choice = await promptEvt.userChoice;
-      deferredInstallPrompt = null;
-      window.__rrDeferredPrompt = null;
-      if (choice?.outcome === 'accepted') {
-        showToast('Installing RankRush to your device…', 'success');
-      }
-      renderTopbar();
-      renderFooter();
-      if (state.view === 'home') renderHome();
-    } catch {
-      openInstallHelpModal();
-    }
-  } else {
+  const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  if (isIOS) {
     openInstallHelpModal();
+    return;
   }
+  downloadAndroidApk();
 }
 
 // ---------------- UTILITIES ----------------
@@ -1357,8 +1354,8 @@ function renderTopbar() {
 
     <div class="topbar-right">
       ${!isAppInstalled() ? `
-        <button class="install-pill-btn ${deferredInstallPrompt ? 'is-ready' : ''}" id="btn-install-app" title="Install RankRush App on Android / Mobile / Desktop">
-          ${icon('download')} <span class="install-pill-label">Install</span>
+        <button class="install-pill-btn is-ready" id="btn-install-app" title="Download RankRush Android APK">
+          ${icon('download')} <span class="install-pill-label">Get APK</span>
         </button>
       ` : ''}
       <span class="stat-pill streak" title="Daily study streak">🔥 ${p.currentDayStreak}d</span>
@@ -1453,12 +1450,12 @@ function renderHome() {
           <div class="pwa-install-left">
             <img src="/icons/icon-192.png" alt="RankRush App" width="40" height="40" class="pwa-install-icon" />
             <div>
-              <div class="pwa-install-title">Get the RankRush Android &amp; Mobile App</div>
-              <div class="pwa-install-sub">Install for full-screen practice, faster loading &amp; home screen access.</div>
+              <div class="pwa-install-title">Download RankRush Android App (.apk)</div>
+              <div class="pwa-install-sub">Install directly on Android for full-screen practice &amp; home screen access.</div>
             </div>
           </div>
           <div class="pwa-install-actions">
-            <button class="btn btn-primary btn-sm" id="home-install-btn">${icon('download')} Install App</button>
+            <button class="btn btn-primary btn-sm" id="home-install-btn">${icon('download')} Download APK</button>
             <button class="btn btn-ghost btn-sm" id="home-install-dismiss" aria-label="Dismiss install banner">Later</button>
           </div>
         </div>
@@ -3753,7 +3750,7 @@ function renderFooter() {
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-      ${!isAppInstalled() ? `<button class="btn btn-primary btn-sm" id="footer-install">${icon('download')} Install App</button>` : ''}
+      ${!isAppInstalled() ? `<button class="btn btn-primary btn-sm" id="footer-install">${icon('download')} Download Android APK</button>` : ''}
       <button class="btn btn-ghost btn-sm" id="footer-feedback">💡 Feedback</button>
       <button class="btn btn-cyan btn-sm" id="footer-advertise">📢 Advertise / Promote</button>
     </div>
