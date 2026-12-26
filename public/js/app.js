@@ -469,6 +469,20 @@ function ensureSocket() {
     if (state.view === 'lobby') render();
   });
 
+  socket.on('game:rematch', ({ room, hostName } = {}) => {
+    if (!room) return;
+    clearTimers();
+    state.room = room;
+    state.mpQuestion = null;
+    state.mpReveal = null;
+    state.mpSelectedOption = null;
+    if (['results', 'quiz', 'lobby'].includes(state.view)) {
+      state.view = 'lobby';
+      render();
+      showToast(`${hostName ? `${hostName} started a rematch` : 'Rematch ready'} in Room ${room.code}!`, 'info');
+    }
+  });
+
   socket.on('room:toast', ({ message }) => {
     showToast(message, 'info');
   });
@@ -2600,7 +2614,8 @@ function renderResults() {
 
         <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:20px">
           ${r.mode === 'multiplayer' && state.room ? `
-            <button class="btn btn-primary" id="res-rematch">${state.room.hostId === state.socket?.id ? '🔁 Back to Room (Rematch)' : '🏠 Back to Arena'}</button>
+            <button class="btn btn-primary" id="res-rematch">🔁 Play Again (Same Room)</button>
+            <button class="btn btn-secondary" id="res-leave-room">🏠 Leave Room</button>
           ` : `
             <button class="btn btn-primary" id="res-play-again">🔁 Play Again</button>
           `}
@@ -2676,14 +2691,22 @@ function renderResults() {
   `;
 
   document.getElementById('res-rematch')?.addEventListener('click', () => {
-    if (state.room && state.room.hostId === state.socket?.id) {
-      state.socket.emit('game:rematch');
-      state.view = 'lobby';
-    } else {
-      state.socket?.emit('room:leave');
-      state.room = null;
+    if (!state.room || !state.socket) {
       state.view = 'home';
+      render();
+      return;
     }
+    state.socket.emit('game:rematch');
+    state.view = 'lobby';
+    render();
+    if (state.room.hostId !== state.socket.id) {
+      showToast('Returned to room — waiting for host to start the next match!', 'info');
+    }
+  });
+  document.getElementById('res-leave-room')?.addEventListener('click', () => {
+    state.socket?.emit('room:leave');
+    state.room = null;
+    state.view = 'home';
     render();
   });
   document.getElementById('res-play-again')?.addEventListener('click', () => {

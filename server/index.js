@@ -858,7 +858,19 @@ io.on('connection', (socket) => {
   socket.on('game:rematch', () => {
     const code = socketToRoom.get(socket.id);
     const room = rooms.get(code);
-    if (!room || room.hostId !== socket.id) return;
+    if (!room) return;
+    const requester = room.players.find(p => p.id === socket.id);
+    if (!requester) return;
+
+    // If a non-host clicks Play Again while finished, notify the room/host without resetting until host confirms,
+    // or if host is offline/disconnected, let them know.
+    if (room.hostId !== socket.id) {
+      requester.ready = true;
+      io.to(code).emit('room:toast', { message: `${requester.nickname} wants to play again in this room!` });
+      io.to(code).emit('room:updated', publicRoomState(room));
+      return;
+    }
+
     clearRoomTimers(room);
     room.phase = 'lobby';
     room.questions = [];
@@ -878,7 +890,9 @@ io.on('connection', (socket) => {
       p.lastAnswer = null;
       p.lastDelta = 0;
     }
-    io.to(code).emit('room:updated', publicRoomState(room));
+    const pub = publicRoomState(room);
+    io.to(code).emit('game:rematch', { room: pub, hostName: requester.nickname });
+    io.to(code).emit('room:updated', pub);
   });
 
   socket.on('room:rejoin', ({ code, playerId } = {}, cb) => {
