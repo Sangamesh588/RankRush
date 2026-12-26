@@ -65,6 +65,7 @@ const state = {
   mpTotalQuestions: 0,
   mpSelectedOption: null,
   mpReveal: null,
+  mpConnectionIssue: null,
   // Local (Bot / Solo) quiz state
   game: null,
   // Results state
@@ -379,8 +380,14 @@ function ensureSocket() {
   });
   state.socket = socket;
 
+  function setConnectionIssue(issue) {
+    state.mpConnectionIssue = issue;
+    updateConnectionBannerUI();
+  }
+
   function handleRoomLost(msg) {
     clearTimers();
+    state.mpConnectionIssue = null;
     state.room = null;
     state.mpQuestion = null;
     state.mpReveal = null;
@@ -390,26 +397,73 @@ function ensureSocket() {
   }
 
   function requestRoomSync(retryOnFail = true) {
-    if (!state.socket?.connected || !state.room) return;
+    if (!state.room) return;
+    if (!state.socket?.connected) {
+      setConnectionIssue({
+        title: navigator.onLine ? 'Connection lost — reconnecting…' : 'You are offline',
+        detail: navigator.onLine
+          ? 'Waiting for socket reconnection to sync the match.'
+          : 'Check your mobile data or Wi-Fi connection.'
+      });
+      try { state.socket?.connect(); } catch {}
+      return;
+    }
+
+    let settled = false;
+    const ackTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      setConnectionIssue({
+        title: 'Match sync timed out',
+        detail: 'Server did not respond within 5s (slow network or server restarted). Tap Retry Sync.'
+      });
+    }, 5000);
+
     state.socket.emit('room:sync', {}, (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(ackTimer);
       if (res && !res.ok) {
         if (retryOnFail) {
           setTimeout(() => requestRoomSync(false), 1200);
           return;
         }
         handleRoomLost(res.error || 'Room connection ended.');
+        return;
       }
+      setConnectionIssue(null);
     });
   }
 
-  socket.on('disconnect', () => {
+  socket.on('disconnect', (reason) => {
     if (state.room && (state.view === 'lobby' || state.view === 'quiz')) {
+      const msg = !navigator.onLine
+        ? 'Your device went offline. Waiting for internet…'
+        : `Network hiccup (${reason || 'disconnected'}). Reconnecting to Room ${state.room.code}…`;
+      setConnectionIssue({
+        title: 'Connection interrupted',
+        detail: msg
+      });
       showToast('Connection hiccup — reconnecting to match…', 'warn');
     }
   });
 
+  socket.on('connect_error', (err) => {
+    if (state.room && (state.view === 'lobby' || state.view === 'quiz')) {
+      setConnectionIssue({
+        title: 'Cannot reach match server',
+        detail: !navigator.onLine
+          ? 'No internet connection detected. Turn on Wi-Fi or mobile data.'
+          : `Network error: ${err?.message || 'Unable to connect to server'}. Retrying…`
+      });
+    }
+  });
+
   function attemptRejoin(retryOnFail = true) {
-    if (!state.room?.code || (state.view !== 'lobby' && state.view !== 'quiz')) return;
+    if (!state.room?.code || (state.view !== 'lobby' && state.view !== 'quiz')) {
+      setConnectionIssue(null);
+      return;
+    }
     socket.emit('room:rejoin', {
       code: state.room.code,
       playerId: state.profile.playerId
@@ -422,6 +476,7 @@ function ensureSocket() {
         handleRoomLost(res?.error || 'Room expired or closed.');
         return;
       }
+      setConnectionIssue(null);
       state.room = res.room;
       if (res.phase === 'playing' && res.question) {
         const pendingPick = state.mpQuestionIndex === res.questionIndex ? state.mpSelectedOption : null;
@@ -464,6 +519,29 @@ function ensureSocket() {
     attemptRejoin(true);
   });
 
+  window.addEventListener('offline', () => {
+    if (state.room && (state.view === 'lobby' || state.view === 'quiz')) {
+      setConnectionIssue({
+        title: 'You are offline',
+        detail: 'Internet connection lost. Reconnect to continue the match.'
+      });
+    }
+  });
+
+  window.addEventListener('online', () => {
+    if (state.room && (state.view === 'lobby' || state.view === 'quiz')) {
+      if (!socket.connected) socket.connect();
+      else attemptRejoin(true);
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.room && (state.view === 'lobby' || state.view === 'quiz')) {
+      if (!socket.connected) socket.connect();
+      else attemptRejoin(true);
+    }
+  });
+
   socket.on('room:updated', (room) => {
     state.room = room;
     if (state.view === 'lobby') render();
@@ -489,6 +567,7 @@ function ensureSocket() {
 
   socket.on('game:question', (payload) => {
     clearTimers();
+    setConnectionIssue(null);
     state.room = payload.room;
     state.mpQuestion = payload.question;
     state.mpQuestionIndex = payload.questionIndex;
@@ -517,6 +596,7 @@ function ensureSocket() {
 
   socket.on('game:reveal', (payload) => {
     clearTimers();
+    setConnectionIssue(null);
     state.room = payload.room;
     state.mpReveal = payload;
     const me = state.room.players.find(p => p.id === state.socket.id || p.playerId === state.profile.playerId);
@@ -2075,6 +2155,89 @@ function joinMultiplayerRoom(code) {
   });
 }
 
+function renderConnectionBannerHtml() {
+  if (!state.mpConnectionIssue || !state.room) return '';
+  const { title, detail } = state.mpConnectionIssue;
+  return `
+    <div class="mp-conn-banner" id="mp-conn-banner" role="alert">
+      <div class="mp-conn-text">
+        <strong>⚠️ ${escapeHtml(title || 'Connection issue')}</strong>
+        <div>${escapeHtml(detail || 'Network interrupted. Attempting to reconnect…')}</div>
+      </div>
+      <div class="mp-conn-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-mp-sync">🔄 Retry Sync</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-mp-leave">🏠 Leave</button>
+      </div>
+    </div>
+  `;
+}
+
+function bindConnectionBannerButtons() {
+  document.getElementById('btn-mp-sync')?.addEventListener('click', () => {
+    if (!state.socket) return;
+    if (!state.socket.connected) {
+      showToast('Reconnecting to server…', 'info');
+      state.socket.connect();
+    } else {
+      showToast('Syncing match state…', 'info');
+      state.socket.emit('room:rejoin', {
+        code: state.room?.code,
+        playerId: state.profile.playerId
+      }, (res) => {
+        if (!res?.ok) {
+          state.mpConnectionIssue = {
+            title: 'Room unavailable',
+            detail: res?.error || 'Room expired or server restarted.'
+          };
+          updateConnectionBannerUI();
+          return;
+        }
+        state.mpConnectionIssue = null;
+        state.room = res.room;
+        if (res.phase === 'playing' && res.question) {
+          clearTimers();
+          state.mpQuestion = res.question;
+          state.mpQuestionIndex = res.questionIndex;
+          state.mpTotalQuestions = res.totalQuestions;
+          state.mpSelectedOption = res.selectedOption ?? null;
+          state.mpReveal = null;
+          state.view = 'quiz';
+          render();
+          startCountdown(res.timePerQuestion);
+        } else if (res.phase === 'reveal' && res.reveal) {
+          clearTimers();
+          state.mpQuestion = res.question || state.mpQuestion;
+          state.mpQuestionIndex = res.questionIndex;
+          state.mpTotalQuestions = res.totalQuestions;
+          state.mpReveal = res.reveal;
+          state.view = 'quiz';
+          render();
+        } else {
+          state.view = 'lobby';
+          render();
+        }
+      });
+    }
+  });
+  document.getElementById('btn-mp-leave')?.addEventListener('click', () => {
+    clearTimers();
+    state.mpConnectionIssue = null;
+    state.socket?.emit('room:leave');
+    state.room = null;
+    state.mpQuestion = null;
+    state.mpReveal = null;
+    state.view = 'home';
+    render();
+  });
+}
+
+function updateConnectionBannerUI() {
+  const slot = document.getElementById('mp-conn-slot');
+  if (!slot) return;
+  slot.innerHTML = renderConnectionBannerHtml();
+  bindConnectionBannerButtons();
+}
+
 // ---------------- VIEW: LOBBY ----------------
 function renderLobby() {
   const room = state.room;
@@ -2089,6 +2252,7 @@ function renderLobby() {
 
   rootEl.innerHTML = `
     <div class="fade-in">
+      <div id="mp-conn-slot">${renderConnectionBannerHtml()}</div>
       <div class="lobby-code-banner">
         <div>
           <div class="muted" style="font-size:0.78rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em">Share Room Code With Friends</div>
@@ -2237,6 +2401,7 @@ function renderQuiz() {
 
   rootEl.innerHTML = `
     <div class="fade-in">
+      ${isMP ? `<div id="mp-conn-slot">${renderConnectionBannerHtml()}</div>` : ''}
       <div class="arena-topbar">
         <div class="arena-progress-wrap">
           <div class="arena-progress-meta">
@@ -3867,6 +4032,7 @@ function render() {
   else if (state.view === 'results') renderResults();
   else if (state.view === 'leaderboard') renderLeaderboard();
   else if (state.view === 'stats') renderStats();
+  bindConnectionBannerButtons();
   if (state.view !== lastRenderedView) {
     window.scrollTo({ top: 0, behavior: 'auto' });
     lastRenderedView = state.view;
