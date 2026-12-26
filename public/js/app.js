@@ -98,7 +98,7 @@ const toastEl = document.getElementById('toast-container');
 const reactionEl = document.getElementById('floating-reactions');
 
 // ---------------- PWA INSTALL & SERVICE WORKER ----------------
-let deferredInstallPrompt = null;
+let deferredInstallPrompt = window.__rrDeferredPrompt || null;
 let installBannerDismissed = sessionStorage.getItem('rankrush_install_dismissed') === '1';
 
 function isAppInstalled() {
@@ -107,13 +107,25 @@ function isAppInstalled() {
     || localStorage.getItem('rankrush_pwa_installed') === '1';
 }
 
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
-}
+window.addEventListener('rr-install-ready', () => {
+  deferredInstallPrompt = window.__rrDeferredPrompt || null;
+  renderTopbar();
+  renderFooter();
+  if (state.view === 'home') renderHome();
+});
 
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   deferredInstallPrompt = e;
+  window.__rrDeferredPrompt = e;
+  renderTopbar();
+  renderFooter();
+  if (state.view === 'home') renderHome();
+});
+
+window.addEventListener('rr-app-installed', () => {
+  deferredInstallPrompt = null;
+  showToast('RankRush installed! Launch it anytime from your home screen.', 'success');
   renderTopbar();
   renderFooter();
   if (state.view === 'home') renderHome();
@@ -121,6 +133,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 window.addEventListener('appinstalled', () => {
   deferredInstallPrompt = null;
+  window.__rrDeferredPrompt = null;
   localStorage.setItem('rankrush_pwa_installed', '1');
   showToast('RankRush installed! Launch it anytime from your home screen.', 'success');
   renderTopbar();
@@ -183,11 +196,13 @@ function openInstallHelpModal() {
 
 async function triggerInstallApp() {
   sound.click();
-  if (deferredInstallPrompt) {
+  const promptEvt = deferredInstallPrompt || window.__rrDeferredPrompt;
+  if (promptEvt) {
     try {
-      deferredInstallPrompt.prompt();
-      const choice = await deferredInstallPrompt.userChoice;
+      promptEvt.prompt();
+      const choice = await promptEvt.userChoice;
       deferredInstallPrompt = null;
+      window.__rrDeferredPrompt = null;
       if (choice?.outcome === 'accepted') {
         showToast('Installing RankRush to your device…', 'success');
       }

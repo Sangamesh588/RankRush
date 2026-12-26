@@ -25,6 +25,22 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
+  <script>
+    window.__rrDeferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      window.__rrDeferredPrompt = e;
+      window.dispatchEvent(new CustomEvent('rr-install-ready'));
+    });
+    window.addEventListener('appinstalled', function () {
+      window.__rrDeferredPrompt = null;
+      try { localStorage.setItem('rankrush_pwa_installed', '1'); } catch (err) {}
+      window.dispatchEvent(new CustomEvent('rr-app-installed'));
+    });
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(function () {});
+    }
+  </script>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7244024145280038"
      crossorigin="anonymous"></script>
 </head>
