@@ -99,6 +99,8 @@ button {
   cursor: pointer;
   border: none;
   background: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button:disabled {
@@ -191,8 +193,10 @@ button:disabled {
 
 .app-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
 }
 
 /* ---------------- TOPBAR ---------------- */
@@ -2538,4 +2542,264 @@ textarea.input {
   background: var(--amber-bg);
   border-color: var(--amber);
   color: var(--amber);
+}
+
+/* ---------------- PWA INSTALL UI & MOBILE APP ENHANCEMENTS ---------------- */
+.install-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-contrast);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px var(--primary-glow);
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.install-pill-btn:hover {
+  transform: translateY(-1px);
+  opacity: 0.94;
+}
+
+.install-pill-btn.is-ready {
+  background: var(--emerald);
+  color: #ffffff;
+}
+
+.pwa-install-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 16px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.pwa-install-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pwa-install-icon {
+  border-radius: 10px;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+}
+
+.pwa-install-title {
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.pwa-install-sub {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.pwa-install-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.install-modal {
+  max-width: 440px;
+}
+
+.install-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.install-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.install-step > span {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-contrast);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+/* Mobile bottom navigation bar + full-bleed mobile polish */
+@media (max-width: 680px) {
+  .topbar {
+    padding-top: env(safe-area-inset-top);
+    height: calc(58px + env(safe-area-inset-top));
+  }
+
+  .nav-links {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 450;
+    border-radius: 0;
+    border: none;
+    border-top: 1px solid var(--border-strong);
+    background: var(--surface);
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.08);
+  }
+
+  [data-theme="dark"] .nav-links {
+    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.38);
+  }
+
+  .nav-btn {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 6px 4px;
+    border-radius: 10px;
+    font-size: 0.7rem;
+    position: relative;
+  }
+
+  .nav-links .nav-label {
+    display: block;
+    font-size: 0.68rem;
+    line-height: 1;
+  }
+
+  .nav-btn .nav-dot {
+    position: absolute;
+    top: 3px;
+    right: 14%;
+    margin-left: 0;
+    min-width: 15px;
+    height: 15px;
+    font-size: 0.62rem;
+  }
+
+  .main-container {
+    padding: 16px 12px calc(84px + env(safe-area-inset-bottom));
+  }
+
+  .site-footer {
+    padding: 16px 14px calc(82px + env(safe-area-inset-bottom));
+  }
+
+  .cookie-banner {
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    left: 10px;
+    right: 10px;
+  }
+
+  #floating-reactions {
+    bottom: calc(82px + env(safe-area-inset-bottom));
+    right: 12px;
+  }
+
+  .pwa-install-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .pwa-install-actions {
+    justify-content: flex-end;
+  }
+
+  .hero-card {
+    padding: 20px 16px;
+  }
+
+  .hero-title {
+    font-size: 1.55rem;
+  }
+
+  .hero-meta-strip {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px 16px;
+  }
+
+  .arena-topbar {
+    gap: 10px;
+  }
+
+  .timer-ring {
+    width: 54px;
+    height: 54px;
+  }
+
+  .question-card {
+    padding: 18px 14px;
+  }
+
+  .option-btn {
+    padding: 13px 12px;
+    min-height: 50px;
+  }
+
+  .modal-backdrop {
+    padding: 12px;
+  }
+
+  .modal-card {
+    padding: 20px 16px;
+    max-height: 88dvh;
+    border-radius: var(--radius-lg);
+  }
+
+  .lb-table th,
+  .lb-table td {
+    padding: 10px 8px;
+    font-size: 0.82rem;
+  }
+}
+
+@media (max-width: 440px) {
+  .install-pill-label {
+    display: none;
+  }
+  .install-pill-btn {
+    padding: 6px 8px;
+  }
+  .avatar-picker {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  .stage-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .presets-grid {
+    grid-template-columns: 1fr;
+  }
 }

@@ -97,6 +97,107 @@ const modalEl = document.getElementById('modal-root');
 const toastEl = document.getElementById('toast-container');
 const reactionEl = document.getElementById('floating-reactions');
 
+// ---------------- PWA INSTALL & SERVICE WORKER ----------------
+let deferredInstallPrompt = null;
+let installBannerDismissed = sessionStorage.getItem('rankrush_install_dismissed') === '1';
+
+function isAppInstalled() {
+  return window.matchMedia('(display-mode: standalone)').matches
+    || window.navigator.standalone === true
+    || localStorage.getItem('rankrush_pwa_installed') === '1';
+}
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  renderTopbar();
+  renderFooter();
+  if (state.view === 'home') renderHome();
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  localStorage.setItem('rankrush_pwa_installed', '1');
+  showToast('RankRush installed! Launch it anytime from your home screen.', 'success');
+  renderTopbar();
+  renderFooter();
+  if (state.view === 'home') renderHome();
+});
+
+function openInstallHelpModal() {
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  modalEl.innerHTML = `
+    <div class="modal-backdrop" id="install-backdrop">
+      <div class="modal-card install-modal" role="dialog" aria-modal="true" aria-label="Install RankRush App">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px">
+          <div style="display:flex;align-items:center;gap:10px">
+            <img src="/icons/icon-192.png" alt="RankRush" width="42" height="42" style="border-radius:10px;border:1px solid var(--border)" />
+            <div>
+              <h2 style="margin:0;font-size:1.18rem">Install RankRush App</h2>
+              <div class="muted" style="font-size:0.8rem">Fast full-screen experience on your home screen</div>
+            </div>
+          </div>
+          <button class="icon-btn" id="install-close-x" aria-label="Close">✕</button>
+        </div>
+        ${isIOS ? `
+          <div class="install-steps">
+            <div class="install-step"><span>1</span><div>Tap the <strong>Share</strong> button <strong>(⬆️)</strong> in Safari's bottom bar.</div></div>
+            <div class="install-step"><span>2</span><div>Scroll down and tap <strong>"Add to Home Screen"</strong>, then tap <strong>Add</strong>.</div></div>
+          </div>
+        ` : isAndroid ? `
+          <div class="install-steps">
+            <div class="install-step"><span>1</span><div>Tap the browser menu <strong>(⋮)</strong> in the top-right corner of Chrome / Edge / Samsung Internet.</div></div>
+            <div class="install-step"><span>2</span><div>Tap <strong>"Install app"</strong> or <strong>"Add to Home screen"</strong> and confirm <strong>Install</strong>.</div></div>
+          </div>
+        ` : `
+          <div class="install-steps">
+            <div class="install-step"><span>1</span><div>In Chrome or Edge on Android/Desktop, open the browser menu <strong>(⋮)</strong> or click the <strong>Install icon</strong> in the address bar.</div></div>
+            <div class="install-step"><span>2</span><div>On iPhone/iPad Safari, tap <strong>Share (⬆️)</strong> → <strong>Add to Home Screen</strong>.</div></div>
+          </div>
+        `}
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px">
+          <button class="btn btn-primary" id="install-done-btn">Got it</button>
+        </div>
+      </div>
+    </div>
+  `;
+  const close = () => { modalEl.innerHTML = ''; };
+  document.getElementById('install-close-x')?.addEventListener('click', close);
+  document.getElementById('install-done-btn')?.addEventListener('click', close);
+  document.getElementById('install-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'install-backdrop') close();
+  });
+}
+
+async function triggerInstallApp() {
+  sound.click();
+  if (deferredInstallPrompt) {
+    try {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      if (choice?.outcome === 'accepted') {
+        showToast('Installing RankRush to your device…', 'success');
+      }
+      renderTopbar();
+      renderFooter();
+      if (state.view === 'home') renderHome();
+    } catch {
+      openInstallHelpModal();
+    }
+  } else {
+    openInstallHelpModal();
+  }
+}
+
 // ---------------- UTILITIES ----------------
 function showToast(message, type = 'info') {
   const el = document.createElement('div');
@@ -251,11 +352,12 @@ function ensureSocket() {
     return null;
   }
   const socket = window.io({
-    transports: ['websocket'],
+    transports: ['websocket', 'polling'],
     reconnection: true,
     reconnectionAttempts: Infinity,
     reconnectionDelay: 800,
-    reconnectionDelayMax: 4000
+    reconnectionDelayMax: 4000,
+    timeout: 20000
   });
   state.socket = socket;
 
@@ -1235,6 +1337,11 @@ function renderTopbar() {
     </nav>
 
     <div class="topbar-right">
+      ${!isAppInstalled() ? `
+        <button class="install-pill-btn ${deferredInstallPrompt ? 'is-ready' : ''}" id="btn-install-app" title="Install RankRush App on Android / Mobile / Desktop">
+          ${icon('download')} <span class="install-pill-label">Install</span>
+        </button>
+      ` : ''}
       <span class="stat-pill streak" title="Daily study streak">🔥 ${p.currentDayStreak}d</span>
       <span class="stat-pill xp" title="Level ${lvl.level} • ${p.xp} XP">LVL ${lvl.level}</span>
       <button class="icon-btn" id="btn-feedback" title="Send feedback & feature ideas">💡</button>
@@ -1279,6 +1386,8 @@ function renderTopbar() {
     });
   });
 
+  document.getElementById('btn-install-app')?.addEventListener('click', triggerInstallApp);
+
   document.getElementById('btn-mute')?.addEventListener('click', () => {
     sound.toggleMute();
     renderTopbar();
@@ -1320,6 +1429,21 @@ function renderHome() {
 
   rootEl.innerHTML = `
     <div class="fade-in">
+      ${!isAppInstalled() && !installBannerDismissed ? `
+        <div class="pwa-install-banner" id="home-install-banner">
+          <div class="pwa-install-left">
+            <img src="/icons/icon-192.png" alt="RankRush App" width="40" height="40" class="pwa-install-icon" />
+            <div>
+              <div class="pwa-install-title">Get the RankRush Android &amp; Mobile App</div>
+              <div class="pwa-install-sub">Install for full-screen practice, faster loading &amp; home screen access.</div>
+            </div>
+          </div>
+          <div class="pwa-install-actions">
+            <button class="btn btn-primary btn-sm" id="home-install-btn">${icon('download')} Install App</button>
+            <button class="btn btn-ghost btn-sm" id="home-install-dismiss" aria-label="Dismiss install banner">Later</button>
+          </div>
+        </div>
+      ` : ''}
       <div class="hero-grid">
         <section class="hero-card">
           <div class="hero-eyebrow">📚 ${state.meta?.totalQuestions ? `${state.meta.totalQuestions.toLocaleString()} Verified Questions` : '100,000+ Verified Questions'} • 6 Competitive Topics</div>
@@ -1511,6 +1635,12 @@ function renderHome() {
   document.getElementById('home-vs-bot')?.addEventListener('click', () => goSetup('bot'));
   document.getElementById('card-mode-bot')?.addEventListener('click', () => goSetup('bot'));
   document.getElementById('home-solo-test')?.addEventListener('click', () => goSetup('solo'));
+  document.getElementById('home-install-btn')?.addEventListener('click', triggerInstallApp);
+  document.getElementById('home-install-dismiss')?.addEventListener('click', () => {
+    installBannerDismissed = true;
+    sessionStorage.setItem('rankrush_install_dismissed', '1');
+    document.getElementById('home-install-banner')?.remove();
+  });
   document.getElementById('card-mode-solo')?.addEventListener('click', () => goSetup('solo'));
   document.getElementById('home-edit-nick')?.addEventListener('click', openProfileModal);
   document.getElementById('home-create-account')?.addEventListener('click', () => openAuthModal('register'));
@@ -3604,10 +3734,12 @@ function renderFooter() {
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      ${!isAppInstalled() ? `<button class="btn btn-primary btn-sm" id="footer-install">${icon('download')} Install App</button>` : ''}
       <button class="btn btn-ghost btn-sm" id="footer-feedback">💡 Feedback</button>
       <button class="btn btn-cyan btn-sm" id="footer-advertise">📢 Advertise / Promote</button>
     </div>
   `;
+  document.getElementById('footer-install')?.addEventListener('click', triggerInstallApp);
   document.getElementById('footer-feedback')?.addEventListener('click', () => openFeedbackModal('feedback'));
   document.getElementById('footer-advertise')?.addEventListener('click', () => openFeedbackModal('advertise'));
 }

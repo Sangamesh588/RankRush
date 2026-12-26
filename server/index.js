@@ -39,8 +39,8 @@ app.use(express.static(PUBLIC_DIR));
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: '*' },
-  pingInterval: 20000,
-  pingTimeout: 25000
+  pingInterval: 25000,
+  pingTimeout: 60000
 });
 
 // ---------------- REST API ----------------
