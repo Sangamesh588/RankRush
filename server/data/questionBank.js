@@ -109,6 +109,19 @@ function makeRng(seedStr) {
   };
 }
 
+const POSITIONAL_OPT_RE = /\b(all of the above|none of the above|both [a-d] and [a-d]|neither [a-d] nor [a-d]|all of these|none of these)\b/i;
+
+function shuffleQuestionOptions(q, rng = Math.random) {
+  if (!Array.isArray(q?.options) || q.options.length !== 4) return q;
+  if (q.options.some(o => POSITIONAL_OPT_RE.test(String(o || '')))) return q;
+  const order = shuffle([0, 1, 2, 3], rng);
+  return {
+    ...q,
+    options: order.map(idx => q.options[idx]),
+    answer: order.indexOf(q.answer)
+  };
+}
+
 export function shuffle(arr, rng = Math.random) {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
@@ -174,19 +187,26 @@ function matchesRegion(qText, subtopic, region = 'both') {
   return true;
 }
 
+function getRefId(ref) {
+  if (ref.kind === 'core') return ref.q.id;
+  const r = BANK_ROWS[ref.i];
+  return `${BANK_SOURCES[r[4]].key}-${ref.i + 1}`;
+}
+
 // Fast partial Fisher-Yates sample of k items from an array without copying the whole array
-function sampleRefs(topicIds, { examTag = 'All', difficulty = 'mixed', region = 'both' } = {}, limit = 60, rng = Math.random) {
+function sampleRefs(topicIds, { examTag = 'All', difficulty = 'mixed', region = 'both', excludeSet = null } = {}, limit = 60, rng = Math.random) {
   const wantExam = examTag && examTag !== 'All';
   const wantDiff = difficulty && difficulty !== 'mixed';
   const wantRegion = region && region !== 'both';
   const exact = [];
+  const exactSeen = [];
   const fallback = [];
 
-  // Pull up to 3x limit random probes per topic bucket directly without scanning 105k rows
-  const perTopic = Math.max(limit * 3, 60);
+  // Pull generous random probes per topic bucket directly without scanning 105k rows
+  const perTopic = Math.max(limit * 5, 100);
   const pickRandomIndices = (arr, n) => {
     const len = arr.length;
-    if (len <= n) return [...arr];
+    if (len <= n) return shuffle(arr, rng);
     const picked = new Set();
     const out = [];
     let guard = 0;
@@ -205,13 +225,16 @@ function sampleRefs(topicIds, { examTag = 'All', difficulty = 'mixed', region = 
     const core = CORE_BY_TOPIC[tid] || [];
     const bankIdx = BANK_BY_TOPIC[tid] || [];
 
-    // Sample core questions first
     for (const q of core) {
       const mExam = matchesExamTag(q.examTag, wantExam ? examTag : 'All');
       const mDiff = !wantDiff || q.difficulty === difficulty;
       const mReg = matchesRegion(`${q.question} ${q.explanation || ''}`, q.subtopic, region);
-      if (mExam && mDiff && mReg) exact.push({ kind: 'core', q });
-      else if (mReg && (mExam || mDiff)) fallback.push({ kind: 'core', q });
+      if (mExam && mDiff && mReg) {
+        if (excludeSet?.has(q.id)) exactSeen.push({ kind: 'core', q });
+        else exact.push({ kind: 'core', q });
+      } else if (mReg && (mExam || mDiff) && !excludeSet?.has(q.id)) {
+        fallback.push({ kind: 'core', q });
+      }
     }
 
     // If strict filter, scan indices of this topic to ensure we don't miss matches in smaller buckets
@@ -222,10 +245,15 @@ function sampleRefs(topicIds, { examTag = 'All', difficulty = 'mixed', region = 
         const mExam = matchesExamTag(BANK_EXAMS[r[2]], wantExam ? examTag : 'All');
         const mDiff = !wantDiff || BANK_DIFFS[r[3]] === difficulty;
         const mReg = matchesRegion(r[5], BANK_SUBTOPICS[r[1]], region);
-        if (mExam && mDiff && mReg) exact.push({ kind: 'bank', i: bi });
+        const ref = { kind: 'bank', i: bi };
+        if (mExam && mDiff && mReg) {
+          if (excludeSet?.has(getRefId(ref))) exactSeen.push(ref);
+          else exact.push(ref);
+        } else if (mReg && !excludeSet?.has(getRefId(ref))) {
+          fallback.push(ref);
+        }
       }
     } else {
-      // Fast random sampling directly from bucket
       const probeCount = wantExam || wantDiff || wantRegion ? Math.min(bankIdx.length, perTopic * 12) : Math.min(bankIdx.length, perTopic);
       const chosen = pickRandomIndices(bankIdx, probeCount);
       for (const bi of chosen) {
@@ -233,19 +261,30 @@ function sampleRefs(topicIds, { examTag = 'All', difficulty = 'mixed', region = 
         const mExam = matchesExamTag(BANK_EXAMS[r[2]], wantExam ? examTag : 'All');
         const mDiff = !wantDiff || BANK_DIFFS[r[3]] === difficulty;
         const mReg = matchesRegion(r[5], BANK_SUBTOPICS[r[1]], region);
-        if (mExam && mDiff && mReg) exact.push({ kind: 'bank', i: bi });
-        else if (mReg) fallback.push({ kind: 'bank', i: bi });
+        const ref = { kind: 'bank', i: bi };
+        if (mExam && mDiff && mReg) {
+          if (excludeSet?.has(getRefId(ref))) exactSeen.push(ref);
+          else exact.push(ref);
+        } else if (mReg && !excludeSet?.has(getRefId(ref))) {
+          fallback.push(ref);
+        }
       }
     }
   }
 
-  const source = exact.length >= Math.min(limit, 5) ? exact : [...shuffle(exact, rng), ...shuffle(fallback, rng)];
-  return shuffle(source, rng);
+  let source = shuffle(exact, rng);
+  if (source.length < limit && fallback.length) {
+    source = [...source, ...shuffle(fallback, rng)];
+  }
+  if (source.length < limit && exactSeen.length) {
+    source = [...source, ...shuffle(exactSeen, rng)];
+  }
+  return source;
 }
 
 /**
- * Selects a balanced set of questions matching multi-topic, difficulty, exam, region, and optional deterministic seed.
- * Uses compact tuple index sampling so selection runs in ~1ms even across 105,000+ questions.
+ * Selects a balanced set of questions matching multi-topic, difficulty, exam, region, excludeIds, and optional deterministic seed.
+ * Uses compact tuple index sampling so selection runs in ~1ms even across 104,000+ questions.
  */
 export function selectQuestions({
   topics = [],
@@ -253,30 +292,46 @@ export function selectQuestions({
   examTag = 'All',
   region = 'both',
   count = 10,
-  seed = ''
+  seed = '',
+  excludeIds = []
 } = {}) {
   const rng = makeRng(seed ? String(seed) : '');
+  const excludeSet = Array.isArray(excludeIds) && excludeIds.length ? new Set(excludeIds) : null;
   const validTopicIds = new Set(TOPICS.map(t => t.id));
   const activeTopics = Array.isArray(topics) && topics.length
     ? topics.filter(t => validTopicIds.has(t))
     : TOPICS.map(t => t.id);
 
+  let pickedRefs = [];
   if (activeTopics.length > 1) {
+    const perTopicNeed = Math.ceil(count / activeTopics.length) + 4;
     const buckets = activeTopics
-      .map(id => sampleRefs([id], { examTag, difficulty, region }, Math.ceil(count / activeTopics.length) + 4, rng))
+      .map(id => sampleRefs([id], { examTag, difficulty, region, excludeSet }, perTopicNeed, rng))
       .filter(b => b.length > 0);
-    const chosen = [];
+    const seenIds = new Set();
     let round = 0;
-    while (chosen.length < count && buckets.some(b => round < b.length)) {
+    while (pickedRefs.length < count && buckets.some(b => round < b.length)) {
       for (const bucket of shuffle(buckets, rng)) {
-        if (chosen.length >= count) break;
-        if (round < bucket.length) chosen.push(bucket[round]);
+        if (pickedRefs.length >= count) break;
+        if (round < bucket.length) {
+          const ref = bucket[round];
+          const id = getRefId(ref);
+          if (!seenIds.has(id)) {
+            seenIds.add(id);
+            pickedRefs.push(ref);
+          }
+        }
       }
       round++;
     }
-    return shuffle(chosen, rng).map(ref => (ref.kind === 'core' ? ref.q : hydrateBankRow(ref.i)));
+    pickedRefs = shuffle(pickedRefs, rng);
+  } else {
+    const refs = sampleRefs(activeTopics, { examTag, difficulty, region, excludeSet }, count, rng);
+    pickedRefs = refs.slice(0, Math.min(count, refs.length));
   }
 
-  const refs = sampleRefs(activeTopics, { examTag, difficulty, region }, count, rng);
-  return refs.slice(0, Math.min(count, refs.length)).map(ref => (ref.kind === 'core' ? ref.q : hydrateBankRow(ref.i)));
+  return pickedRefs.map(ref => {
+    const q = ref.kind === 'core' ? ref.q : hydrateBankRow(ref.i);
+    return shuffleQuestionOptions(q, rng);
+  });
 }

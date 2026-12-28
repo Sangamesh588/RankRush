@@ -98,6 +98,31 @@ const modalEl = document.getElementById('modal-root');
 const toastEl = document.getElementById('toast-container');
 const reactionEl = document.getElementById('floating-reactions');
 
+// ---------------- RECENT QUESTION DEDUPLICATION ----------------
+const RECENT_Q_KEY = 'rankrush_recent_qids_v1';
+function getRecentQuestionIds() {
+  try {
+    const raw = localStorage.getItem(RECENT_Q_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.slice(-800) : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordSeenQuestions(items) {
+  try {
+    const list = Array.isArray(items) ? items : [items];
+    const prev = getRecentQuestionIds();
+    const set = new Set(prev);
+    for (const q of list) {
+      if (q?.id) set.add(q.id);
+    }
+    const next = Array.from(set).slice(-800);
+    localStorage.setItem(RECENT_Q_KEY, JSON.stringify(next));
+  } catch {}
+}
+
 // ---------------- PWA INSTALL & SERVICE WORKER ----------------
 let deferredInstallPrompt = window.__rrDeferredPrompt || null;
 let installBannerDismissed = sessionStorage.getItem('rankrush_install_dismissed') === '1';
@@ -571,6 +596,7 @@ function ensureSocket() {
   socket.on('game:question', (payload) => {
     clearTimers();
     setConnectionIssue(null);
+    if (payload?.question?.id) recordSeenQuestions(payload.question);
     state.room = payload.room;
     state.mpQuestion = payload.question;
     state.mpQuestionIndex = payload.questionIndex;
@@ -774,10 +800,12 @@ async function launchExamMock(examId, kind = 'mini') {
         topics: path.topics,
         difficulty: 'mixed',
         examTag: path.id,
-        count: cfg.count
+        count: cfg.count,
+        excludeIds: getRecentQuestionIds()
       })
     });
     const data = await res.json();
+    if (data.questions?.length) recordSeenQuestions(data.questions);
     await startCustomSoloSession({
       questions: data.questions || [],
       settings: {
@@ -854,10 +882,12 @@ async function launchTopicDrill(topicId, count = 15) {
         topics: [topicId],
         difficulty: 'mixed',
         examTag: 'All',
-        count
+        count,
+        excludeIds: getRecentQuestionIds()
       })
     });
     const data = await res.json();
+    if (data.questions?.length) recordSeenQuestions(data.questions);
     const tName = getTopicById(topicId).name;
     await startCustomSoloSession({
       questions: data.questions || [],
@@ -885,7 +915,8 @@ async function startLocalMatch(mode) {
         difficulty: s.difficulty,
         examTag: s.examTag,
         region: s.region || 'both',
-        count: s.questionCount
+        count: s.questionCount,
+        excludeIds: getRecentQuestionIds()
       })
     });
     const data = await res.json();
@@ -893,6 +924,7 @@ async function startLocalMatch(mode) {
       showToast('No questions matched those filters.', 'error');
       return;
     }
+    recordSeenQuestions(data.questions);
 
     const identity = getPublicIdentity(state.profile);
     const players = [
@@ -2349,7 +2381,7 @@ function renderLobby() {
     render();
   });
   document.getElementById('lobby-start')?.addEventListener('click', () => {
-    state.socket?.emit('room:start', {}, (res) => {
+    state.socket?.emit('room:start', { excludeIds: getRecentQuestionIds() }, (res) => {
       if (!res?.ok) showToast(res?.error || 'Need at least 2 players or bots.', 'warn');
     });
   });

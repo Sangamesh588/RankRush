@@ -60,9 +60,10 @@ app.get('/api/meta', (_req, res) => {
 });
 
 app.post('/api/questions', (req, res) => {
-  const { topics = [], difficulty = 'mixed', examTag = 'All', region = 'both', count = 10, seed = '' } = req.body || {};
+  const { topics = [], difficulty = 'mixed', examTag = 'All', region = 'both', count = 10, seed = '', excludeIds = [] } = req.body || {};
   const clampedCount = Math.min(100, Math.max(3, Number(count) || 10));
-  const questions = selectQuestions({ topics, difficulty, examTag, region, count: clampedCount, seed });
+  const safeExclude = Array.isArray(excludeIds) ? excludeIds.slice(-1500) : [];
+  const questions = selectQuestions({ topics, difficulty, examTag, region, count: clampedCount, seed, excludeIds: safeExclude });
   res.json({ count: questions.length, questions });
 });
 
@@ -692,6 +693,7 @@ io.on('connection', (socket) => {
       settings: cleanSettings,
       players: [host],
       questions: [],
+      usedQuestionIds: new Set(),
       history: [],
       currentIndex: 0,
       questionStartedAt: 0,
@@ -775,7 +777,7 @@ io.on('connection', (socket) => {
     io.to(code).emit('room:updated', publicRoomState(room));
   });
 
-  socket.on('room:start', (_payload, cb) => {
+  socket.on('room:start', (payload, cb) => {
     const code = socketToRoom.get(socket.id);
     const room = rooms.get(code);
     if (!room || room.hostId !== socket.id) return;
@@ -786,13 +788,25 @@ io.on('connection', (socket) => {
       return;
     }
 
+    if (!room.usedQuestionIds) room.usedQuestionIds = new Set();
+    const clientExcl = Array.isArray(payload?.excludeIds) ? payload.excludeIds.slice(-800) : [];
+    const excludeIds = Array.from(new Set([...room.usedQuestionIds, ...clientExcl]));
+
     const questions = selectQuestions({
       topics: room.settings.topics,
       difficulty: room.settings.difficulty,
       examTag: room.settings.examTag,
       region: room.settings.region,
-      count: room.settings.questionCount
+      count: room.settings.questionCount,
+      excludeIds
     });
+
+    for (const q of questions) {
+      room.usedQuestionIds.add(q.id);
+    }
+    if (room.usedQuestionIds.size > 1500) {
+      room.usedQuestionIds = new Set(Array.from(room.usedQuestionIds).slice(-1500));
+    }
 
     room.questions = questions;
     room.history = [];
